@@ -39,7 +39,7 @@ template<unsigned int dim, class EqData> class StiffnessAssemblyElasticity;
 template<unsigned int dim, class EqData> class RhsAssemblyElasticity;
 template<unsigned int dim, class EqData> class ConstraintAssemblyElasticity;
 template<unsigned int dim, class EqData> class OutpuFieldsAssemblyElasticity;
-//template<unsigned int dim> class DirichletAssemblyElasticity;
+template<unsigned int dim, class EqData> class DirichletAssemblyElasticity;
 template< template<IntDim...> class DimAssembly> class GenericAssembly;
 
 
@@ -198,6 +198,7 @@ public:
     template<unsigned int dim> using RhsAssemblyDim = RhsAssemblyElasticity<dim, EqData>;
     template<unsigned int dim> using ConstraintAssemblyDim = ConstraintAssemblyElasticity<dim, EqData>;
     template<unsigned int dim> using OutpuFieldsAssemblyDim = OutpuFieldsAssemblyElasticity<dim, OutputEqData>;
+    template<unsigned int dim> using DirichletAssemblyDim = DirichletAssemblyElasticity<dim, EqData>;
 
 
     /**
@@ -313,7 +314,7 @@ private:
     GenericAssembly< RhsAssemblyDim > * rhs_assembly_;
     GenericAssembly< ConstraintAssemblyDim > * constraint_assembly_;
     GenericAssembly< OutpuFieldsAssemblyDim > * output_fields_assembly_;
-//    GenericAssembly< DirichletAssemblyElasticity > * dirichlet_assembly_;
+    GenericAssembly< DirichletAssemblyDim > * dirichlet_assembly_;
 
 };
 

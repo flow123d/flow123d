@@ -331,8 +331,8 @@ Elasticity::Elasticity(Mesh & init_mesh, const Input::Record in_rec, TimeGoverno
 		  stiffness_assembly_(nullptr),
 		  rhs_assembly_(nullptr),
           constraint_assembly_(nullptr),
-		  output_fields_assembly_(nullptr)/*,
-          dirichlet_assembly_(nullptr)*/
+		  output_fields_assembly_(nullptr),
+          dirichlet_assembly_(nullptr)
 {
 	// Can not use name() + "constructor" here, since START_TIMER only accepts const char *
 	// due to constexpr optimization.
@@ -493,10 +493,10 @@ void Elasticity::initialize()
     output_fields_assembly_ = new GenericAssembly< OutpuFieldsAssemblyDim >(output_eq_data_.get(), eq_data_->dh_.get());
 
     eq_data_->dirichlet_by_eq = input_rec.val<bool>("dirichlet_by_eq");
-//    if (eq_data_->dirichlet_by_eq) {
-//        // allocate matrix and vector for dirichlet constraints
-//        dirichlet_assembly_ = new GenericAssembly<DirichletAssemblyElasticity>(eq_fields_.get(), eq_data_.get());
-//    }
+    if (eq_data_->dirichlet_by_eq) {
+        // allocate matrix and vector for dirichlet constraints
+        dirichlet_assembly_ = new GenericAssembly<DirichletAssemblyDim>(eq_data_.get(), eq_data_->dh_.get());
+    }
 
     eq_data_->fix_nullspace = input_rec.val<bool>("fix_nullspace");
     view_matrices = input_rec.val<bool>("view_matrices");
@@ -516,7 +516,7 @@ Elasticity::~Elasticity()
     if (rhs_assembly_!=nullptr) delete rhs_assembly_;
     if (constraint_assembly_ != nullptr) delete constraint_assembly_;
     if (output_fields_assembly_!=nullptr) delete output_fields_assembly_;
-//    if (dirichlet_assembly_!=nullptr) delete dirichlet_assembly_;
+    if (dirichlet_assembly_!=nullptr) delete dirichlet_assembly_;
 
     eq_data_.reset();
     eq_fields_.reset();
@@ -609,54 +609,54 @@ void Elasticity::preallocate()
     stiffness_assembly_->assemble(eq_data_->dh_);
     rhs_assembly_->assemble(eq_data_->dh_);
 
-//    if (eq_data_->dirichlet_by_eq) {
-//        eq_data_->dirichlet_row_starts.clear();
-//        eq_data_->dirichlet_row_starts.push_back(0);
-//        dirichlet_assembly_->assemble(eq_data_->dh_);
-//
-//        // preallocate dirichlet constraint matrix and vector
-//        unsigned int n_rows = eq_data_->dirichlet_values.size();
-//        PetscErrorCode ierr;
-//        ISLocalToGlobalMapping l2g_rows, l2g_cols;
-//        Distribution dir_row_ds(n_rows, PETSC_COMM_WORLD);
-//        vector<LongIdx> rows_l2g_indices;
-//        for (unsigned int i=dir_row_ds.begin(); i<dir_row_ds.end(); i++)
-//            rows_l2g_indices.push_back(i);
-//        ierr = ISLocalToGlobalMappingCreate(PETSC_COMM_WORLD, 1, n_rows,
-//            rows_l2g_indices.data(), PETSC_COPY_VALUES, &l2g_rows); CHKERRV(ierr);
-//        ierr = ISLocalToGlobalMappingCreate(PETSC_COMM_WORLD, 1, eq_data_->dh_->get_local_to_global_map().size(),
-//            eq_data_->dh_->get_local_to_global_map().data(), PETSC_COPY_VALUES, &l2g_cols); CHKERRV(ierr);
-//        ierr = MatCreateIS(PETSC_COMM_WORLD, 1, n_rows, eq_data_->dh_->lsize(), PETSC_DETERMINE, PETSC_DETERMINE,
-//                                  l2g_rows, l2g_cols, &eq_data_->dirichlet_matrix); CHKERRV( ierr );
-//        ISLocalToGlobalMappingDestroy(&l2g_rows);
-//        ISLocalToGlobalMappingDestroy(&l2g_cols);
-//
-//        PetscInt *on_nz, *off_nz;
-//        on_nz  = new PetscInt[ n_rows ];
-//        off_nz = new PetscInt[ n_rows ];
-//        for (unsigned int i=0; i<n_rows; i++) {
-//            on_nz[i] = eq_data_->dirichlet_row_starts[i+1] - eq_data_->dirichlet_row_starts[i];
-//            off_nz[i] = 0;
-//        }
-//        ierr = MatISSetPreallocation(eq_data_->dirichlet_matrix, 0, on_nz, 0, off_nz);
-//        delete[] on_nz;
-//        delete[] off_nz;
-//        VecCreateMPI(PETSC_COMM_WORLD, n_rows, PETSC_DECIDE, &eq_data_->dirichlet_vec);
-//
-//        // assemble dirichlet matrix and vector
-//        MatZeroEntries(eq_data_->dirichlet_matrix);
-//        VecZeroEntries(eq_data_->dirichlet_vec);
-//        for (unsigned int i=0; i<n_rows; i++) {
-//            for (unsigned int j=eq_data_->dirichlet_row_starts[i]; j<eq_data_->dirichlet_row_starts[i+1]; j++)
-//                MatSetValueLocal(eq_data_->dirichlet_matrix, i, eq_data_->dirichlet_dofs[j], eq_data_->dirichlet_coefs[j], INSERT_VALUES);
-//            VecSetValueLocal(eq_data_->dirichlet_vec, i, eq_data_->dirichlet_values[i], INSERT_VALUES);
-//        }
-//        MatAssemblyBegin(eq_data_->dirichlet_matrix, MAT_FINAL_ASSEMBLY);
-//        MatAssemblyEnd(eq_data_->dirichlet_matrix, MAT_FINAL_ASSEMBLY);
-//        VecAssemblyBegin(eq_data_->dirichlet_vec);
-//        VecAssemblyEnd(eq_data_->dirichlet_vec);
-//        eq_data_->ls->set_equality(eq_data_->dirichlet_matrix, eq_data_->dirichlet_vec);
-//    }
+    if (eq_data_->dirichlet_by_eq) {
+        eq_data_->dirichlet_row_starts.clear();
+        eq_data_->dirichlet_row_starts.push_back(0);
+        dirichlet_assembly_->assemble(eq_data_->dh_);
+
+        // preallocate dirichlet constraint matrix and vector
+        unsigned int n_rows = eq_data_->dirichlet_values.size();
+        PetscErrorCode ierr;
+        ISLocalToGlobalMapping l2g_rows, l2g_cols;
+        Distribution dir_row_ds(n_rows, PETSC_COMM_WORLD);
+        vector<LongIdx> rows_l2g_indices;
+        for (unsigned int i=dir_row_ds.begin(); i<dir_row_ds.end(); i++)
+            rows_l2g_indices.push_back(i);
+        ierr = ISLocalToGlobalMappingCreate(PETSC_COMM_WORLD, 1, n_rows,
+            rows_l2g_indices.data(), PETSC_COPY_VALUES, &l2g_rows); CHKERRV(ierr);
+        ierr = ISLocalToGlobalMappingCreate(PETSC_COMM_WORLD, 1, eq_data_->dh_->get_local_to_global_map().size(),
+            eq_data_->dh_->get_local_to_global_map().data(), PETSC_COPY_VALUES, &l2g_cols); CHKERRV(ierr);
+        ierr = MatCreateIS(PETSC_COMM_WORLD, 1, n_rows, eq_data_->dh_->lsize(), PETSC_DETERMINE, PETSC_DETERMINE,
+                                  l2g_rows, l2g_cols, &eq_data_->dirichlet_matrix); CHKERRV( ierr );
+        ISLocalToGlobalMappingDestroy(&l2g_rows);
+        ISLocalToGlobalMappingDestroy(&l2g_cols);
+
+        PetscInt *on_nz, *off_nz;
+        on_nz  = new PetscInt[ n_rows ];
+        off_nz = new PetscInt[ n_rows ];
+        for (unsigned int i=0; i<n_rows; i++) {
+            on_nz[i] = eq_data_->dirichlet_row_starts[i+1] - eq_data_->dirichlet_row_starts[i];
+            off_nz[i] = 0;
+        }
+        ierr = MatISSetPreallocation(eq_data_->dirichlet_matrix, 0, on_nz, 0, off_nz);
+        delete[] on_nz;
+        delete[] off_nz;
+        VecCreateMPI(PETSC_COMM_WORLD, n_rows, PETSC_DECIDE, &eq_data_->dirichlet_vec);
+
+        // assemble dirichlet matrix and vector
+        MatZeroEntries(eq_data_->dirichlet_matrix);
+        VecZeroEntries(eq_data_->dirichlet_vec);
+        for (unsigned int i=0; i<n_rows; i++) {
+            for (unsigned int j=eq_data_->dirichlet_row_starts[i]; j<eq_data_->dirichlet_row_starts[i+1]; j++)
+                MatSetValueLocal(eq_data_->dirichlet_matrix, i, eq_data_->dirichlet_dofs[j], eq_data_->dirichlet_coefs[j], INSERT_VALUES);
+            VecSetValueLocal(eq_data_->dirichlet_vec, i, eq_data_->dirichlet_values[i], INSERT_VALUES);
+        }
+        MatAssemblyBegin(eq_data_->dirichlet_matrix, MAT_FINAL_ASSEMBLY);
+        MatAssemblyEnd(eq_data_->dirichlet_matrix, MAT_FINAL_ASSEMBLY);
+        VecAssemblyBegin(eq_data_->dirichlet_vec);
+        VecAssemblyEnd(eq_data_->dirichlet_vec);
+        eq_data_->ls->set_equality(eq_data_->dirichlet_matrix, eq_data_->dirichlet_vec);
+    }
 
     if (has_contact_)
         assemble_constraint_matrix();
