@@ -865,154 +865,141 @@ void rref(arma::mat& M, double tol) {
 }
 
 
-//template <unsigned int dim>
-//class DirichletAssemblyElasticity : public AssemblyBase<dim>
-//{
-//public:
-//    typedef typename Elasticity::EqFields EqFields;
-//    typedef typename Elasticity::EqData EqData;
-//
-//    static constexpr const char * name() { return "DirichletAssemblyElasticity"; }
-//
+template <unsigned int dim, class TEqData>
+class DirichletAssemblyElasticity : public AssemblyBasePatch<dim>
+{
+public:
+    typedef typename TEqData::EqFields EqFields;
+    typedef TEqData EqData;
+
+    static constexpr const char * name() { return "DirichletAssemblyElasticity"; }
+
 //    /// Constructor.
-//    DirichletAssemblyElasticity(EqFields *eq_fields, EqData *eq_data)
-//    : AssemblyBase<dim>(1), eq_fields_(eq_fields), eq_data_(eq_data), drop_tol(1e-12) {
-//        this->active_integrals_ = ActiveIntegrals::boundary;
-//        this->used_fields_ += eq_fields_->bc_type;
-//        this->used_fields_ += eq_fields_->bc_displacement;
-//    }
-//
-//    /// Destructor.
-//    ~DirichletAssemblyElasticity() {}
-//
-//    /// Initialize auxiliary vectors and other data members
-//    void initialize(ElementCacheMap *element_cache_map) {
-//        this->element_cache_map_ = element_cache_map;
-//
-//        shared_ptr<FE_P<dim>> fe_p = std::make_shared< FE_P<dim> >(1);
-//        shared_ptr<FE_P<dim-1>> fe_p_low = std::make_shared< FE_P<dim-1> >(1);
-//        fe_ = std::make_shared<FESystem<dim>>(fe_p, FEVector, 3);
-//        fe_values_bdr_side_.initialize(*this->quad_low_, *fe_,
-//                update_values | update_normal_vectors | update_side_JxW_values | update_quadrature_points);
-//        n_dofs_ = fe_->n_dofs();
-//        dof_indices_.resize(n_dofs_);
-//        vec_view_bdr_ = &fe_values_bdr_side_.vector_view(0);
-//    }
-//
-//
-//    /// Assembles boundary integral.
-//    void boundary_side_integral(DHCellSide cell_side)
-//    {
-//    	ASSERT_EQ(cell_side.dim(), dim).error("Dimension of element mismatch!");
-//
-//        Side side = cell_side.side();
-//        const DHCellAccessor &dh_cell = cell_side.cell();
-//        dof_indices_ = dh_cell.get_loc_dof_indices();
-//        fe_values_bdr_side_.reinit(side);
-//
-//        unsigned int bc_type;
-//        {
-//            auto p_side = *( this->boundary_points(cell_side).begin() );
-//    	    auto p_bdr = p_side.point_bdr( side.cond().element_accessor() );
-//    	    bc_type = eq_fields_->bc_type(p_bdr);
-//        }
-//
-//        unsigned int k = 0;
-//        if (bc_type == EqFields::bc_type_displacement)
-//        {
-//            arma::mat A(n_dofs_,n_dofs_+1);
-//            for (auto p : this->boundary_points(cell_side) )
-//            {
-//                auto p_bdr = p.point_bdr( side.cond().element_accessor() );
-//                auto bc_displacement = eq_fields_->bc_displacement(p_bdr);
-//                for (unsigned int i=0; i<n_dofs_; i++) {
-//                    for (unsigned int j=0; j<n_dofs_; j++)
-//                        A(i,j) += arma::dot(vec_view_bdr_->value(j,k), vec_view_bdr_->value(i,k)) *
-//                            fe_values_bdr_side_.JxW(k);
-//                    A(i,n_dofs_) += arma::dot(bc_displacement, vec_view_bdr_->value(i,k)) *
-//                            fe_values_bdr_side_.JxW(k);
-//                }
-//                ++k;
-//            }
-//            rref(A, drop_tol);
-//            for (unsigned int row_idx=0; row_idx<A.n_rows; row_idx++) {
-//                arma::uvec indices = arma::find(arma::abs(A(row_idx, arma::span(0,A.n_cols-2))) > drop_tol);
-//                ASSERT_LE(indices.size(), 1).error("Dirichlet constraint applies to more than one dof!");
-//                if (indices.size() == 1) {
-//                    if (std::find(eq_data_->dirichlet_dofs.begin(), eq_data_->dirichlet_dofs.end(), dof_indices_[indices(0)]) == eq_data_->dirichlet_dofs.end()) {
-//                        eq_data_->dirichlet_dofs.push_back(dof_indices_[indices(0)]);
-//                        eq_data_->dirichlet_coefs.push_back(A(row_idx,indices(0)));
-//                        eq_data_->dirichlet_values.push_back(A(row_idx,A.n_cols-1));
-//                        eq_data_->dirichlet_row_starts.push_back( eq_data_->dirichlet_row_starts.back() + indices.size() );
-//                    }
-//                }
-//            }
-//
-//        }
-//        else if (bc_type == EqFields::bc_type_displacement_normal)
-//        {
-//            arma::mat A(n_dofs_,n_dofs_+1);
-//            for (auto p : this->boundary_points(cell_side) )
-//            {
-//                auto p_bdr = p.point_bdr( side.cond().element_accessor() );
-//                normal_vector_ = fe_values_bdr_side_.normal_vector(k);
-//                auto bc_displacement = eq_fields_->bc_displacement(p_bdr);
-//                for (unsigned int i=0; i<n_dofs_; i++) {
-//                    for (unsigned int j=0; j<n_dofs_; j++)
-//                        A(i,j) += arma::dot(vec_view_bdr_->value(j,k), normal_vector_) *
-//                            arma::dot(vec_view_bdr_->value(i,k), normal_vector_) *
-//                            fe_values_bdr_side_.JxW(k);
-//                    A(i,n_dofs_) += arma::dot(bc_displacement, normal_vector_) *
-//                            arma::dot(vec_view_bdr_->value(i,k),normal_vector_) *
-//                            fe_values_bdr_side_.JxW(k);
-//                }
-//                ++k;
-//            }
-//            rref(A, drop_tol);
-//            for (unsigned int row_idx=0; row_idx<A.n_rows; row_idx++) {
-//                arma::uvec indices = arma::find(arma::abs(A(row_idx, arma::span(0,A.n_cols-2))) > drop_tol);
-//                // ASSERT_LE(indices.size(), 1).error("Dirichlet constraint applies to more than one dof!");
-//                if (indices.size() > 0) {
-//                    for (unsigned int i=0; i<indices.size(); i++) {
-//                        eq_data_->dirichlet_dofs.push_back(dof_indices_[indices(i)]);
-//                        eq_data_->dirichlet_coefs.push_back(A(row_idx,indices(i)));
-//                    }
-//                    eq_data_->dirichlet_values.push_back(A(row_idx,A.n_cols-1));
-//                    eq_data_->dirichlet_row_starts.push_back( eq_data_->dirichlet_row_starts.back() + indices.size() );
-//                }
-//            }
-//        }
-//
-//    }
-//
-//
-//
-//
-//
-//private:
-//    shared_ptr<FiniteElement<dim>> fe_;         ///< Finite element for the solution of the advection-diffusion equation.
-//
-//    /// Data objects shared with Elasticity
-//    EqFields *eq_fields_;
-//    EqData *eq_data_;
-//
-//    /// Sub field set contains fields used in calculation.
-//    FieldSet used_fields_;
-//
-//    unsigned int n_dofs_;                                     ///< Number of dofs
-//    FEValues<3> fe_values_bdr_side_;                          ///< FEValues of side (boundary integral) object
-//
-//    LocDofVec dof_indices_;                             ///< Vector of global DOF indices
-//    const FEValuesViews::Vector<3> * vec_view_bdr_;           ///< Vector view in boundary calculation.
-//
-//    arma::vec3 normal_vector_;
-//
-//    const double drop_tol;                              // Tolerance to drop small values.
-//
-//    template < template<IntDim...> class DimAssembly>
-//    friend class GenericAssembly;
-//
-//};
+    DirichletAssemblyElasticity(EqData *eq_data, PatchInternals *patch_internals)
+    : AssemblyBasePatch<dim>(eq_data->quad_order(), patch_internals),
+      eq_fields_(eq_data->eq_fields_.get()),
+      eq_data_(eq_data), drop_tol(1e-12),
+      bdr_integral_( this->create_boundary_integral(this->quad_low_) ),
+      JxW_( bdr_integral_->JxW() ),
+      normal_( bdr_integral_->normal_vector() ),
+      deform_( bdr_integral_->vector_shape() ) {
+        this->used_fields_ += eq_fields_->bc_type;
+        this->used_fields_ += eq_fields_->bc_displacement;
+    }
+
+    /// Destructor.
+    ~DirichletAssemblyElasticity() {}
+
+    /// Initialize auxiliary vectors and other data members
+    void initialize() {
+        n_dofs_ = this->n_dofs();
+        dof_indices_.resize(n_dofs_);
+    }
+
+
+    /// Assembles boundary integral.
+    void boundary_side_integral(DHCellSide cell_side)
+    {
+        ASSERT_EQ(cell_side.dim(), dim).error("Dimension of element mismatch!");
+
+        Side side = cell_side.side();
+        const DHCellAccessor &dh_cell = cell_side.cell();
+        dof_indices_ = dh_cell.get_loc_dof_indices();
+
+        unsigned int bc_type;
+        {
+            auto p_side = *( bdr_integral_->points(cell_side).begin() );
+            auto p_bdr = p_side.point_bdr( side.cond().element_accessor() );
+            bc_type = eq_fields_->bc_type(p_bdr);
+        }
+
+        if (bc_type == EqFields::bc_type_displacement)
+        {
+            arma::mat A(n_dofs_,n_dofs_+1);
+            for (auto p : bdr_integral_->points(cell_side) )
+            {
+                auto p_bdr = p.point_bdr( side.cond().element_accessor() );
+                auto bc_displacement = eq_fields_->bc_displacement(p_bdr);
+                for (unsigned int i=0; i<n_dofs_; i++) {
+                    for (unsigned int j=0; j<n_dofs_; j++)
+                        A(i,j) += arma::dot(deform_.shape(j)(p), deform_.shape(i)(p)) * JxW_(p);
+                    A(i,n_dofs_) += arma::dot(bc_displacement, deform_.shape(i)(p)) * JxW_(p);
+                }
+            }
+            rref(A, drop_tol);
+            for (unsigned int row_idx=0; row_idx<A.n_rows; row_idx++) {
+                arma::uvec indices = arma::find(arma::abs(A(row_idx, arma::span(0,A.n_cols-2))) > drop_tol);
+                ASSERT_LE(indices.size(), 1).error("Dirichlet constraint applies to more than one dof!");
+                if (indices.size() == 1) {
+                    if (std::find(eq_data_->dirichlet_dofs.begin(), eq_data_->dirichlet_dofs.end(), dof_indices_[indices(0)]) == eq_data_->dirichlet_dofs.end()) {
+                        eq_data_->dirichlet_dofs.push_back(dof_indices_[indices(0)]);
+                        eq_data_->dirichlet_coefs.push_back(A(row_idx,indices(0)));
+                        eq_data_->dirichlet_values.push_back(A(row_idx,A.n_cols-1));
+                        eq_data_->dirichlet_row_starts.push_back( eq_data_->dirichlet_row_starts.back() + indices.size() );
+                    }
+                }
+            }
+
+        }
+        else if (bc_type == EqFields::bc_type_displacement_normal)
+        {
+            arma::mat A(n_dofs_,n_dofs_+1);
+            for (auto p : bdr_integral_->points(cell_side) )
+            {
+                auto p_bdr = p.point_bdr( side.cond().element_accessor() );
+                normal_vector_ = normal_(p);
+                auto bc_displacement = eq_fields_->bc_displacement(p_bdr);
+                for (unsigned int i=0; i<n_dofs_; i++) {
+                    for (unsigned int j=0; j<n_dofs_; j++)
+                        A(i,j) += arma::dot(deform_.shape(j)(p), normal_vector_) *
+                            arma::dot(deform_.shape(i)(p), normal_vector_) * JxW_(p);
+                    A(i,n_dofs_) += arma::dot(bc_displacement, normal_vector_) *
+                            arma::dot(deform_.shape(i)(p), normal_vector_) * JxW_(p);
+                }
+            }
+            rref(A, drop_tol);
+            for (unsigned int row_idx=0; row_idx<A.n_rows; row_idx++) {
+                arma::uvec indices = arma::find(arma::abs(A(row_idx, arma::span(0,A.n_cols-2))) > drop_tol);
+                // ASSERT_LE(indices.size(), 1).error("Dirichlet constraint applies to more than one dof!");
+                if (indices.size() > 0) {
+                    for (unsigned int i=0; i<indices.size(); i++) {
+                        eq_data_->dirichlet_dofs.push_back(dof_indices_[indices(i)]);
+                        eq_data_->dirichlet_coefs.push_back(A(row_idx,indices(i)));
+                    }
+                    eq_data_->dirichlet_values.push_back(A(row_idx,A.n_cols-1));
+                    eq_data_->dirichlet_row_starts.push_back( eq_data_->dirichlet_row_starts.back() + indices.size() );
+                }
+            }
+        }
+
+    }
+
+
+
+
+
+private:
+    /// Data objects shared with Elasticity
+    EqFields *eq_fields_;
+    EqData *eq_data_;
+
+    /// Sub field set contains fields used in calculation.
+    FieldSet used_fields_;
+
+    unsigned int n_dofs_;                                     ///< Number of dofs
+    LocDofVec dof_indices_;                                   ///< Vector of global DOF indices
+    arma::vec3 normal_vector_;
+    const double drop_tol;                                    ///< Tolerance to drop small values.
+
+    std::shared_ptr<BoundaryIntegralAcc<dim>> bdr_integral_;  ///< Boundary integral of assembly class
+    FeQ<Scalar> JxW_;
+    ElQ<Vector> normal_;
+    FeQArray<Vector> deform_;
+
+    template < template<IntDim...> class DimAssembly>
+    friend class GenericAssembly;
+
+};
 
 
 
