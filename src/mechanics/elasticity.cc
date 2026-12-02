@@ -437,8 +437,8 @@ void Elasticity::initialize()
     ASSERT(false).error("Flow123d was not built with PERMON library, therefore contact conditions are unsupported.");
 #endif //FLOW123D_HAVE_PERMON
     LinSys_PERMON *ls = new LinSys_PERMON(*eq_data_->dh_, petsc_default_opts);
-    has_contact_ = input_rec.val<bool>("contact");
-    if (has_contact_) {
+    use_contacts_ = input_rec.val<bool>("contact");
+    if (use_contacts_) {
         // allocate constraint matrix and vector
         eq_data_->constraint_idx.clear();
         eq_data_->constraint_idx_local.clear();
@@ -658,7 +658,7 @@ void Elasticity::preallocate()
         eq_data_->ls->set_equality(eq_data_->dirichlet_matrix, eq_data_->dirichlet_vec);
     }
 
-    if (has_contact_)
+    if (use_contacts_)
         assemble_constraint_matrix();
 }
 

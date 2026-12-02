@@ -285,7 +285,7 @@ private:
 	std::shared_ptr<OutputEqData> output_eq_data_;
 
     /// Indicator of contact conditions on fractures.
-    bool has_contact_;
+    bool use_contacts_;
 
 	bool view_matrices;
 

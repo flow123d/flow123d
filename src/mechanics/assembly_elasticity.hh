@@ -183,9 +183,9 @@ public:
 
 		unsigned int n_neighs = cell_lower_dim.elm()->n_neighs_vb();
 
-        for (unsigned int i=0; i<n_dofs_ngh_[0]+n_dofs_ngh_[1]; i++)
-            for (unsigned int j=0; j<n_dofs_ngh_[0]+n_dofs_ngh_[1]; j++)
-                local_matrix_[i*(n_dofs_ngh_[0]+n_dofs_ngh_[1])+j] = 0;
+        for (unsigned int i=0; i<deform_join_.n_dofs_both(); i++)
+            for (unsigned int j=0; j<deform_join_.n_dofs_both(); j++)
+                local_matrix_[i*deform_join_.n_dofs_both()+j] = 0;
 
         // set transmission conditions
         for (auto p_high : coupling_integral_->points(neighb_side) )
@@ -201,7 +201,7 @@ public:
                 arma::mat33 grad_deform_i = mat_t(deform_join_grad_.shape(i)(p_low),nv);  // low dim element
                 if (eq_data_->fix_nullspace) {
                     arma::mat33 grad_deform_high = deform_join_grad_.shape(i)(p_high);
-                    deform_i_high = deform_i_high - eq_fields_->cross_section(p_low)/2 * (grad_deform_high*nv);
+                    deform_i_high = deform_i_high - eq_fields_->cross_section(p_low)/n_neighs * (grad_deform_high*nv);
                 }
                 arma::vec3 diff_deform_i = deform_i_low - deform_i_high;
                 // TODO: Add the following line together with the commented out block of code below, implementing local_matrix_ngh assembly.
@@ -215,13 +215,13 @@ public:
                     arma::mat33 grad_deform_j = deform_join_grad_.shape(j)(p_low);  // low dim element
                     if (eq_data_->fix_nullspace) {
                         arma::mat33 grad_deform_high = deform_join_grad_.shape(j)(p_high);
-                        deform_j_high = deform_j_high - eq_fields_->cross_section(p_low)/2 * (grad_deform_high*nv);
+                        deform_j_high = deform_j_high - eq_fields_->cross_section(p_low)/n_neighs * (grad_deform_high*nv);
                     }
                     arma::vec3 diff_deform_j = deform_j_low - deform_j_high;
                     arma::mat33 semi_grad_j = grad_deform_j + n_neighs/eq_fields_->cross_section(p_low)*arma::kron(diff_deform_j,nv.t());
                     arma::mat33 semi_sym_grad_j = 0.5*(semi_grad_j + semi_grad_j.t());
 
-                    local_matrix_[i * (n_dofs_ngh_[0]+n_dofs_ngh_[1]) + j] +=
+                    local_matrix_[i * deform_join_.n_dofs_both() + j] +=
                             (
                                      eq_fields_->fracture_sigma(p_low)*eq_fields_->cross_section(p_low) / n_neighs
                                      * arma::dot(semi_sym_grad_i, eq_fields_->stress_tensor(p_low,semi_sym_grad_j))
