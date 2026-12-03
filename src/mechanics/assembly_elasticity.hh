@@ -253,7 +253,8 @@ public:
 //                                    eq_fields_->lame_mu(p_low)*arma::dot(diff_deform_i,diff_deform_j)
 //                                    + (eq_fields_->lame_mu(p_low)+eq_fields_->lame_lambda(p_low))*arma::dot(diff_deform_j,nv)*arma::dot(diff_deform_i,nv)
 //                                )
-//                                + eq_fields_->lame_mu(p_low)*( arma::dot(diff_deform_i,semi_grad_j.t()*nv) + arma::dot(diff_deform_j,semi_grad_i.t()*nv) )
+//                                + eq_fields_->lame_mu(p_low)*( arma::dot(diff_deform_i,grad_deform_j.t()*nv) + arma::dot(diff_deform_j,grad_deform_i.t()*nv) )
+//                  // On the previous line, the following could perhaps be used:        semi_grad_j.t()                                 semi_grad_i.t()
 //                                + eq_fields_->lame_lambda(p_low)*( div_grad_deform_j*arma::dot(diff_deform_i,nv) + div_grad_deform_i*arma::dot(diff_deform_j,nv) )
 //                            )*JxW_join_(p_high) * 2/cell_lower_dim.elm()->n_neighs_vb();
                 }
