@@ -1539,7 +1539,7 @@ LinSys::SolveInfo LinSys_PERMON::solve()
             chkerr(QPSetOperatorNullSpace(system, nullspace_decomposed));
             chkerr(MatDestroy(&nullspace_decomposed));
             chkerr(MatDestroy(&Rloc_reduced));
-            chkerr(PetscOptionsInsertString(NULL, "-qpt_dualize_Kplus_mp -regularize 0"));
+            chkerr(PetscOptionsInsertString(NULL, "-qpt_dualize_Kplus_mp"));
         }
         chkerr(MatDestroy(&Aloc_feti));
         chkerr(ISLocalToGlobalMappingDestroy(&mapping));
