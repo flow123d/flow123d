@@ -482,6 +482,17 @@ void Mesh::setup_topology() {
     for (auto ele : this->elements_range())
         id_4_old[i++] = ele.idx();
     part_->id_maps(n_elements(), id_4_old, el_ds, el_4_loc, row_4_el);
+
+    // Check that each rank has at least one element.
+    for (unsigned int rank = 0; rank < el_ds->np(); ++rank) {
+        if (el_ds->lsize(rank) == 0) {
+            THROW(ExcMessage() << EI_Message(fmt::format(
+                "Mesh partitioning assigned no elements to MPI rank {} of {}. "
+                "Use fewer MPI ranks or change the mesh partitioning settings.",
+                rank, el_ds->np())));
+        }
+    }
+
     bc_mesh_->init_distribution();
     bc_mesh_->duplicate_nodes_ = new DuplicateNodes(bc_mesh_);
 

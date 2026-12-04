@@ -47,6 +47,10 @@ void mpi_terminate() {
 	MPI_Initialized(&mpi_on);
 	if (! mpi_on) return;
 
+	int mpi_finalized;
+	MPI_Finalized(&mpi_finalized);
+	if (mpi_finalized) return;
+
     // Test if all processes are in the exception.
     MPI_Request request;
     MPI_Ibarrier(MPI_COMM_WORLD, &request);

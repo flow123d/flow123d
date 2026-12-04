@@ -21,6 +21,7 @@
 #include "system/logger_options.hh"
 #include "system/file_path.hh"
 #include "system/system.hh"
+#include <exception>
 #include <signal.h>
 #include <iostream>
 
@@ -618,7 +619,8 @@ void _transform_profiler_data (const string &json_filepath, const string &output
 Application::~Application() {
 	if (problem_) delete problem_;
 
-    if (use_profiler) {
+    // Profiler output uses collective reductions.
+    if (use_profiler && std::uncaught_exceptions() == 0) {
     	// TODO: make a static output method that does nothing if the instance does not exist yet.
     	string profiler_json;
         if (petsc_initialized) {
@@ -631,10 +633,10 @@ Application::~Application() {
         // call python script which transforms json file at given location
         // Profiler::instance()->transform_profiler_data (".csv", "CSVFormatter");
         _transform_profiler_data (profiler_json, ".txt", "SimpleTableFormatter2");
-
-        // finally uninitialize
-        Profiler::uninitialize();
     }
+
+    // Profiler cleanup is local and must also run during exception unwinding.
+    if (use_profiler) Profiler::uninitialize();
 
     // TODO: have context manager classes for petsc and permon initialization
     // create a local variable in Application::run or so

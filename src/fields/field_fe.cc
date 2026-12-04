@@ -175,7 +175,9 @@ template <int spacedim, class Value>
 VectorMPI FieldFE<spacedim, Value>::set_fe_data(std::shared_ptr<DOFHandlerMultiDim> dh, VectorMPI dof_values, unsigned int block_index)
 {
     dh_ = dh;
-    if (dof_values.size()==0) { //create data vector according to dof handler - Warning not tested yet
+    PetscInt global_size;
+    chkerr(VecGetSize(dof_values.petsc_vec(), &global_size));
+    if (global_size==0) { //create data vector according to dof handler - Warning not tested yet
         data_vec_ = dh_->create_vector();
         data_vec_.zero_entries();
     } else {
