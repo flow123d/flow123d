@@ -1185,26 +1185,6 @@ LinSys_PERMON::LinSys_PERMON(const DOFHandlerMultiDim &dh, const std::string &pa
     maxeig_ = PETSC_DECIDE;
 }
 
-LinSys_PERMON::LinSys_PERMON( LinSys_PERMON &other )
-	: LinSys(other), params_(other.params_), l2g_(other.l2g_), solution_precision_(other.solution_precision_),
-      operator_nullspace_(other.operator_nullspace_)
-{
-    MatCopy(other.matrix_, matrix_, DIFFERENT_NONZERO_PATTERN);
-	VecCopy(other.rhs_, rhs_);
-	VecCopy(other.on_vec_, on_vec_);
-	VecCopy(other.off_vec_, off_vec_);
-
-	MatCopy(other.matrix_ineq_, matrix_ineq_, DIFFERENT_NONZERO_PATTERN);
-	VecCopy(other.ineq_, ineq_);
-    MatCopy(other.matrix_eq_, matrix_eq_, DIFFERENT_NONZERO_PATTERN);
-    VecCopy(other.eq_, eq_);
-	VecCopy(other.warm_solution_, warm_solution_);
-    warm_start_ = other.warm_start_;
-    maxeig_ = other.maxeig_;
-    use_feti_ = other.use_feti_;
-}
-
-
 void LinSys_PERMON::set_inequality(Mat matrix_ineq, Vec ineq)
 {
   // TODO ref count?
@@ -1244,13 +1224,15 @@ void LinSys_PERMON::set_tolerances(double  r_tol, double a_tol, double d_tol, un
 }
 
 
-void LinSys_PERMON::start_allocation( )
+void LinSys_PERMON::start_allocation()
 {
-    PetscErrorCode ierr;
-
-    ierr = VecCreateMPI( comm_, rows_ds_->lsize(), PETSC_DECIDE, &(on_vec_) ); CHKERRV( ierr ); 
-    ierr = VecSetLocalToGlobalMapping( on_vec_, l2g_ ); CHKERRV( ierr );
-    ierr = VecDuplicate( on_vec_, &(off_vec_) ); CHKERRV( ierr ); 
+    PetscInt n_local;
+    chkerr(ISLocalToGlobalMappingGetSize(l2g_, &n_local));
+    chkerr(MatDestroy(&local_preallocator_));
+    chkerr(MatCreate(PETSC_COMM_SELF, &local_preallocator_));
+    chkerr(MatSetSizes(local_preallocator_, n_local, n_local, n_local, n_local));
+    chkerr(MatSetType(local_preallocator_, MATPREALLOCATOR));
+    chkerr(MatSetUp(local_preallocator_));
     status_ = ALLOCATE;
 }
 
@@ -1327,10 +1309,9 @@ void LinSys_PERMON::rhs_set_values( int nrow, int *rows, double *vals )
 }
 
 
-void LinSys_PERMON::preallocate_values_local(int nrow,int *rows,int ncol,int *)
+void LinSys_PERMON::preallocate_values_local(int nrow, int *rows, int ncol, int *cols)
 {
-    for (int i=0; i<nrow; i++)
-        VecSetValueLocal(on_vec_,rows[i],(double)ncol,ADD_VALUES);
+    chkerr(MatSetValues(local_preallocator_, nrow, rows, ncol, cols, nullptr, INSERT_VALUES));
 }
 
 
@@ -1363,59 +1344,27 @@ void LinSys_PERMON::finish_assembly( MatAssemblyType assembly_type )
 
 void LinSys_PERMON::preallocate_matrix()
 {
-	ASSERT_EQ(status_, ALLOCATE).error("Linear system has to be in ALLOCATE status.");
+    ASSERT_EQ(status_, ALLOCATE).error("Linear system has to be in ALLOCATE status.");
+    chkerr(MatAssemblyBegin(local_preallocator_, MAT_FINAL_ASSEMBLY));
+    chkerr(MatAssemblyEnd(local_preallocator_, MAT_FINAL_ASSEMBLY));
 
-    PetscErrorCode ierr;
-    PetscInt *on_nz, *off_nz;
-    PetscScalar *on_array, *off_array;
+    chkerr(MatDestroy(&matrix_));
+    chkerr(MatCreateIS(comm_, 1, rows_ds_->lsize(), rows_ds_->lsize(),
+                       PETSC_DETERMINE, PETSC_DETERMINE, l2g_, l2g_, &matrix_));
 
-    // assembly and get values from counting vectors, destroy them
-    VecAssemblyBegin(on_vec_);
-    VecAssemblyBegin(off_vec_);
+    Mat local_matrix;
+    chkerr(MatISGetLocalMat(matrix_, &local_matrix));
+    // Install explicit zeros so a later assembly can activate any recorded entry.
+    chkerr(MatSetOption(local_matrix, MAT_IGNORE_ZERO_ENTRIES, PETSC_FALSE));
+    chkerr(MatPreallocatorPreallocate(local_preallocator_, PETSC_TRUE, local_matrix));
+    chkerr(MatSetOption(local_matrix, MAT_NEW_NONZERO_LOCATION_ERR, PETSC_TRUE));
+    chkerr(MatSetOption(local_matrix, MAT_IGNORE_ZERO_ENTRIES, PETSC_TRUE));
+    chkerr(MatISRestoreLocalMat(matrix_, &local_matrix));
+    chkerr(MatDestroy(&local_preallocator_));
 
-    unsigned int lsize;
-    ISLocalToGlobalMappingGetSize(l2g_, (int*)(&lsize));
-
-    on_nz  = new PetscInt[ lsize ];
-    off_nz = new PetscInt[ lsize ];
-
-    VecAssemblyEnd(on_vec_);
-    VecAssemblyEnd(off_vec_);
-
-    VecGetArray( on_vec_,  &on_array );
-    VecGetArray( off_vec_, &off_array );
-
-    for ( unsigned int i=0; i<lsize; i++ ) {
-        on_nz[i]  = std::min( lsize, static_cast<uint>( on_array[i]+0.1  ) );  // small fraction to ensure correct rounding
-        off_nz[i] = std::min( rows_ds_->size() - lsize, static_cast<uint>( off_array[i]+0.1 ) );
-    }
-
-    VecRestoreArray(on_vec_,&on_array);
-    VecRestoreArray(off_vec_,&off_array);
-    VecDestroy(&on_vec_);
-    VecDestroy(&off_vec_);
-
-    // create PETSC matrix with preallocation
-    if (matrix_ != NULL)
-    {
-    	chkerr(MatDestroy(&matrix_));
-    }
-    ierr = MatCreateIS(PETSC_COMM_WORLD, 1, rows_ds_->lsize(), rows_ds_->lsize(), PETSC_DETERMINE, PETSC_DETERMINE,
-                                  l2g_, l2g_, &matrix_); CHKERRV( ierr );
-    ierr = MatISSetPreallocation(matrix_, 0, on_nz, 0, off_nz);
-
-    if (symmetric_) MatSetOption(matrix_, MAT_SYMMETRIC, PETSC_TRUE);
-    MatSetOption(matrix_, MAT_NEW_NONZERO_ALLOCATION_ERR, PETSC_TRUE);
-
-    // This option is used in order to assembly larger local matrices with own non-zero structure.
-    // Zero entries are ignored so we must prevent adding exact zeroes.
-    // Add LocalSystem::almost_zero for entries that should not be eliminated.
-    MatSetOption(matrix_, MAT_IGNORE_ZERO_ENTRIES, PETSC_TRUE);
-
-
-
-    delete[] on_nz;
-    delete[] off_nz;
+    if (symmetric_) chkerr(MatSetOption(matrix_, MAT_SYMMETRIC, PETSC_TRUE));
+    chkerr(MatAssemblyBegin(matrix_, MAT_FINAL_ASSEMBLY));
+    chkerr(MatAssemblyEnd(matrix_, MAT_FINAL_ASSEMBLY));
 }
 
 
@@ -1785,6 +1734,7 @@ void LinSys_PERMON::view(string text )
 
 LinSys_PERMON::~LinSys_PERMON( )
 {
+    chkerr(MatDestroy(&local_preallocator_));
     if (warm_solution_ != NULL) chkerr(VecDestroy(&warm_solution_));
 }
 

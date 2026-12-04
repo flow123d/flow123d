@@ -48,10 +48,8 @@ public:
 
     LinSys_PERMON(const DOFHandlerMultiDim &dh, const std::string &params = "");
 
-    /**
-     * Copy constructor.
-     */
-    LinSys_PERMON( LinSys_PERMON &other );
+    /// Disable copy constructor.
+    LinSys_PERMON(const LinSys_PERMON &) = delete;
 
     void set_tolerances(double  r_tol, double a_tol, double d_tol, unsigned int max_it) override;
 
@@ -61,6 +59,7 @@ public:
 
     void set_operator_nullspace(Mat operator_nullspace);
 
+    /// Start a new symbolic pass in the original local DOF numbering.
     void start_allocation() override;
 
     void start_add_assembly() override;
@@ -75,12 +74,14 @@ public:
 
     void rhs_set_values_local( int, int*, double* ) override  { ASSERT(false); }
 
+    /// Record every row-column pair in a submitted block, including ghost DOFs.
     void preallocate_values_local(int nrow,int *rows,int ncol,int *cols);
 
     void finish_assembly() override;
 
     void finish_assembly( MatAssemblyType assembly_type );
 
+    /// Create the MATIS stiffness matrix and install its local symbolic pattern.
     void preallocate_matrix();
 
     void apply_constrains( double ) override { ASSERT(false); }
@@ -164,8 +165,9 @@ protected:
     Vec     rhs_;                //!< PETSc vector constructed with vx array.
     Vec     residual_;
 
-    Vec     on_vec_;             //!< Vectors for counting non-zero entries in diagonal block.
-    Vec     off_vec_;            //!< Vectors for counting non-zero entries in off-diagonal block.
+    /// Owned sequential preallocator, indexed by the original MATIS local DOFs.
+    /// Exists only during the symbolic pass, including owned and ghost DOFs.
+    Mat local_preallocator_ = nullptr;
 
 
     double  solution_precision_; // precision of KSP system solver

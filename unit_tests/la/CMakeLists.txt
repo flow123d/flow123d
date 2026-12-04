@@ -47,3 +47,8 @@ define_mpi_test(vector_mpi 2)
 
 
 
+if (PERMON_FOUND)
+    define_mpi_test(permon_symbolic_allocation 1)
+    define_mpi_test(permon_symbolic_allocation 2)
+    target_link_libraries(permon_symbolic_allocation_test_bin fem_lib mesh_lib)
+endif()
