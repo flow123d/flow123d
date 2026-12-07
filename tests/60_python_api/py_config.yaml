@@ -9,4 +9,6 @@ test_cases:
 - files:
   - 01_flow_simple.py
   - 02_field_python.py
-
+  proc: 
+  - 1
+  - 2

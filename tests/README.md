@@ -53,7 +53,10 @@ directory with `ref_out/example`. The script is responsible for writing to the
 output directory. Comparison diagnostics are saved in `ndiff.log`, and a failed
 script or comparison makes the launcher exit with a nonzero status. Passing a
 script directly to `runpytest` continues to run it without this directory-mode
-comparison.
+comparison and uses one MPI process. In directory mode, each `test_cases` entry
+can specify `proc: [1, 2]` to run each of its scripts once for each listed MPI
+process count; the default is `[1]`. Each run is compared separately, and the
+same output directory is cleaned and reused for the next process count.
 
 ```yaml
 common_config:

@@ -24,8 +24,13 @@ if (not isinstance(data, dict) or not isinstance(data.get('test_cases'), list)
     sys.exit("User error: Missing obligatory key 'test_cases/files' in py_config.yaml!")
 
 for case in data['test_cases']:
+    proc = case.get('proc', [1])
+    if not isinstance(proc, list) or any(type(n) is not int or n < 1 for n in proc):
+        sys.exit("User error: 'test_cases/proc' must be a list of positive integers!")
     for script in case['files']:
-        sys.stdout.buffer.write(os.fsencode(os.path.join(test_dir, script)) + b'\0')
+        for n in proc:
+            sys.stdout.buffer.write(os.fsencode(os.path.join(test_dir, script)) + b'\0')
+            sys.stdout.buffer.write(str(n).encode('ascii') + b'\0')
 PY
     if [ "$?" -ne 0 ]; then
         exit 1
@@ -35,18 +40,18 @@ PY
     failed=0
     results=()
     started=$SECONDS
-    while IFS= read -r -d '' script <&3; do
+    while IFS= read -r -d '' script <&3 && IFS= read -r -d '' proc <&3; do
         case_started=$SECONDS
         echo "---------------------------------------------------------------------"
-        echo -e "--- Starting test $script"
+        printf '%s\n' "--- Starting test $script ($proc processes)"
         if "${SCRIPT_DIR}/../bin/python" -m py123d.bin.compare_python_test "$test_dir" "$script" --prepare &&
-           "${SCRIPT_DIR}/../bin/mpiexec" -np 1 "${SCRIPT_DIR}/../bin/python" "$script" "$@" &&
+           "${SCRIPT_DIR}/../bin/mpiexec" -np "$proc" "${SCRIPT_DIR}/../bin/python" "$script" "$@" &&
            "${SCRIPT_DIR}/../bin/python" -m py123d.bin.compare_python_test "$test_dir" "$script"; then
-            results+=("$(printf '[ PASSED ]  | %-45s [%5.2f sec]' "$script" "$((SECONDS - case_started))")")
+            results+=("$(printf '[ PASSED ]  | %-45s (proc=%s) [%5.2f sec]' "$script" "$proc" "$((SECONDS - case_started))")")
             ((passed+=1))
         else
             status=1
-            results+=("$(printf '[ FAILED ]  | %-45s [%5.2f sec]' "$script" "$((SECONDS - case_started))")")
+            results+=("$(printf '[ FAILED ]  | %-45s (proc=%s) [%5.2f sec]' "$script" "$proc" "$((SECONDS - case_started))")")
             ((failed+=1))
         fi
         echo "---------------------------------------------------------------------"
