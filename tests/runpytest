@@ -35,12 +35,12 @@ PY
     failed=0
     results=()
     started=$SECONDS
-    while IFS= read -r -d '' script; do
+    while IFS= read -r -d '' script <&3; do
         case_started=$SECONDS
         echo "---------------------------------------------------------------------"
         echo -e "--- Starting test $script"
         if "${SCRIPT_DIR}/../bin/python" -m py123d.bin.compare_python_test "$test_dir" "$script" --prepare &&
-           "${SCRIPT_DIR}/../bin/python" "$script" "$@" &&
+           "${SCRIPT_DIR}/../bin/mpiexec" -np 1 "${SCRIPT_DIR}/../bin/python" "$script" "$@" &&
            "${SCRIPT_DIR}/../bin/python" -m py123d.bin.compare_python_test "$test_dir" "$script"; then
             results+=("$(printf '[ PASSED ]  | %-45s [%5.2f sec]' "$script" "$((SECONDS - case_started))")")
             ((passed+=1))
@@ -51,7 +51,7 @@ PY
         fi
         echo "---------------------------------------------------------------------"
         echo
-    done < "$script_list"
+    done 3< "$script_list"
     echo "---------------------------------------------------------------------"
     echo "SUMMARY"
     echo "---------------------------------------------------------------------"
@@ -62,4 +62,4 @@ PY
         "$overall" "$passed" "$failed" "$((SECONDS - started))"
     exit "$status"
 fi
-exec "${SCRIPT_DIR}/../bin/python" "$@"
+exec "${SCRIPT_DIR}/../bin/mpiexec" -np 1 "${SCRIPT_DIR}/../bin/python" "$@"
