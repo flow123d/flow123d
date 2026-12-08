@@ -79,7 +79,8 @@ public:
         n_dofs_ngh_ = { n_dofs_, n_dofs_high_ };
         dof_indices_.resize(n_dofs_high_);
         side_dof_indices_.resize(2*n_dofs_high_);
-        local_matrix_.resize(4*n_dofs_high_*n_dofs_high_);
+        local_matrix_.set_size(n_dofs_, n_dofs_);
+        local_matrix_join_.set_size(deform_join_.n_dofs_both(), deform_join_.n_dofs_both());
     }
 
 
@@ -92,23 +93,19 @@ public:
         if (cell.elm()->n_neighs_vb() > 0) return;
 
         dof_indices_ = cell.get_loc_dof_indices();
-
-        // assemble the local stiffness matrix
-        for (unsigned int i=0; i<n_dofs_; i++)
-            for (unsigned int j=0; j<n_dofs_; j++)
-                local_matrix_[i*n_dofs_+j] = 0;
+        local_matrix_.zeros();
 
         for (auto p : bulk_integral_->points(element_patch_idx) )
         {
             for (unsigned int i=0; i<n_dofs_; i++)
             {
                 for (unsigned int j=0; j<n_dofs_; j++)
-                    local_matrix_[i*n_dofs_+j] += eq_fields_->cross_section(p)*(
+                    local_matrix_(i,j) += eq_fields_->cross_section(p)*(
                                                 arma::dot(eq_fields_->stress_tensor(p,sym_grad_deform_.shape(j)(p)), sym_grad_deform_.shape(i)(p))
                                                )*JxW_(p);
             }
         }
-        eq_data_->ls->mat_set_values_local(n_dofs_, dof_indices_.memptr(), n_dofs_, dof_indices_.memptr(), &(local_matrix_[0]));
+        eq_data_->ls->mat_set_values_local(n_dofs_, dof_indices_.memptr(), n_dofs_, dof_indices_.memptr(), local_matrix_.memptr());
     }
 
     /// Assembles boundary integral.
@@ -120,10 +117,7 @@ public:
         Side side = cell_side.side();
         const DHCellAccessor &dh_cell = cell_side.cell();
         dof_indices_ = dh_cell.get_loc_dof_indices();
-
-        for (unsigned int i=0; i<n_dofs_; i++)
-            for (unsigned int j=0; j<n_dofs_; j++)
-                local_matrix_[i*n_dofs_+j] = 0;
+        local_matrix_.zeros();
 
         auto p_side = *( bdr_integral_->points(cell_side).begin() );
         auto p_bdr = p_side.point_bdr( side.cond().element_accessor() );
@@ -134,7 +128,7 @@ public:
             for (auto p : bdr_integral_->points(cell_side) ) {
                 for (unsigned int i=0; i<n_dofs_; i++)
                     for (unsigned int j=0; j<n_dofs_; j++)
-                        local_matrix_[i*n_dofs_+j] += (eq_fields_->dirichlet_penalty(p) / side_measure) *
+                        local_matrix_(i,j) += (eq_fields_->dirichlet_penalty(p) / side_measure) *
                                 arma::dot(deform_side_.shape(i)(p),deform_side_.shape(j)(p)) * JxW_side_(p);
             }
         }
@@ -143,13 +137,13 @@ public:
             for (auto p : bdr_integral_->points(cell_side) ) {
                 for (unsigned int i=0; i<n_dofs_; i++)
                     for (unsigned int j=0; j<n_dofs_; j++)
-                        local_matrix_[i*n_dofs_+j] += (eq_fields_->dirichlet_penalty(p) / side_measure) *
+                        local_matrix_(i,j) += (eq_fields_->dirichlet_penalty(p) / side_measure) *
                                 arma::dot(deform_side_.shape(i)(p), normal_(p)) *
                                 arma::dot(deform_side_.shape(j)(p), normal_(p)) * JxW_side_(p);
             }
         }
 
-        eq_data_->ls->mat_set_values_local(n_dofs_, dof_indices_.memptr(), n_dofs_, dof_indices_.memptr(), &(local_matrix_[0]));
+        eq_data_->ls->mat_set_values_local(n_dofs_, dof_indices_.memptr(), n_dofs_, dof_indices_.memptr(), local_matrix_.memptr());
     }
 
 
@@ -176,10 +170,7 @@ public:
 		own_element_id[1] = cell_higher_dim.is_own();
 
 		unsigned int n_neighs = cell_lower_dim.elm()->n_neighs_vb();
-
-        for (unsigned int i=0; i<deform_join_.n_dofs_both(); i++)
-            for (unsigned int j=0; j<deform_join_.n_dofs_both(); j++)
-                local_matrix_[i*deform_join_.n_dofs_both()+j] = 0;
+		local_matrix_join_.zeros();
 
         // set transmission conditions
         for (auto p_high : coupling_integral_->points(neighb_side) )
@@ -215,7 +206,7 @@ public:
                     arma::mat33 semi_grad_j = grad_deform_j + n_neighs/eq_fields_->cross_section(p_low)*arma::kron(diff_deform_j,nv.t());
                     arma::mat33 semi_sym_grad_j = 0.5*(semi_grad_j + semi_grad_j.t());
 
-                    local_matrix_[i * deform_join_.n_dofs_both() + j] +=
+                    local_matrix_join_(i,j) +=
                             (eq_fields_->cross_section(p_low) / n_neighs
                                  * arma::dot(0.5*(grad_deform_i+grad_deform_i.t()), eq_fields_->stress_tensor(p_low,0.5*(grad_deform_j+grad_deform_j.t())))
                              + eq_fields_->fracture_sigma(p_low) * (
@@ -230,7 +221,7 @@ public:
 
         }
 
-        eq_data_->ls->mat_set_values_local(deform_join_.n_dofs_both(), side_dof_indices_.memptr(), deform_join_.n_dofs_both(), side_dof_indices_.memptr(), &(local_matrix_[0]));
+        eq_data_->ls->mat_set_values_local(deform_join_.n_dofs_both(), side_dof_indices_.memptr(), deform_join_.n_dofs_both(), side_dof_indices_.memptr(), local_matrix_join_.memptr());
     }
 
 
@@ -256,7 +247,8 @@ private:
 
     LocDofVec dof_indices_;                                             ///< Vector of global DOF indices
     LocDofVec side_dof_indices_;                                        ///< vector of DOF indices in neighbour calculation.
-    vector<PetscScalar> local_matrix_;                                  ///< Auxiliary vector for assemble methods
+    arma::Mat<PetscScalar> local_matrix_;                               ///< Auxiliary vector for assemble methods
+    arma::Mat<PetscScalar> local_matrix_join_;                          ///< Auxiliary matrix for dimjoin assemble methods
 
     std::shared_ptr<BulkIntegralAcc<dim>> bulk_integral_;               ///< Bulk integral of assembly class
     std::shared_ptr<BoundaryIntegralAcc<dim>> bdr_integral_;            ///< Boundary integral of assembly class
