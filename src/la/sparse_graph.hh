@@ -22,6 +22,7 @@
 #include <vector>
 #include <stack>
 #include <ostream>
+#include <string>
 #include <petscmat.h>
 #include "mpi.h"               // for MPI_Comm
 #include "petscistypes.h"      // for IS, _p_IS
@@ -189,10 +190,11 @@ public:
         : SparseGraph(Distribution(DistributionBlock(), n_vtxs,comm)), petsc_adj_mat(0), petsc_part(0), part_IS(0) {}
 
     /**
-     *  Construct empty graph with given distribution of vertices.
+     * Construct an empty graph with the given distribution.
+     * A nonempty petsc_type selects the partitioner ahead of the PETSc command-line option.
      */
-    SparseGraphPETSC(const Distribution &distr)
-        : SparseGraph(distr), petsc_adj_mat(0), petsc_part(0), part_IS(0) {}
+    SparseGraphPETSC(const Distribution &distr, const std::string &petsc_type = {})
+        : SparseGraph(distr), petsc_adj_mat(0), petsc_part(0), part_IS(0), petsc_type_(petsc_type) {}
     /**
      * Implementation of partitioning using PETSC interface to various partitioning software.
      */
@@ -205,6 +207,11 @@ private:
     bool petsc_owns_adjacency_ = false;
     MatPartitioning petsc_part;
     IS part_IS;
+    /// Partitioner name from the input. An empty name uses the PETSc options database.
+    std::string petsc_type_;
+
+    /// Read PETSc options with the configured partitioner name, when supplied.
+    void set_partitioner_from_options();
 
     virtual void allocate_sparse_graph(int lsize_vtxs, int lsize_adj);
     virtual ~SparseGraphPETSC();

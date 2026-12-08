@@ -56,6 +56,9 @@ const IT::Selection & Partitioning::get_tool_sel() {
 const IT::Record & Partitioning::get_input_type() {
     static IT::Record input_type = IT::Record("Partition","Setting for various types of mesh partitioning." )
 		.declare_key("tool", Partitioning::get_tool_sel(), IT::Default("\"METIS\""),  "Software package used for partitioning. See corresponding selection.")
+		.declare_key("petsc_type", IT::String(), IT::Default("\"\""),
+                "Partitioner name for tool PETSc, e.g. current or parmetis. A nonempty value overrides "
+                "-mat_partitioning_type. An empty value uses the PETSc options database and its defaults.")
 		.declare_key("graph_type", Partitioning::get_graph_type_sel(), IT::Default("\"any_neighboring\""), "Algorithm for generating graph and its weights from a multidimensional mesh.")
 		.declare_key("fracture_coupling_weight", IT::Integer(1), IT::Default("10"),
                 "Edge weight for graph connections between lower-dimensional fracture elements and adjacent higher-dimensional elements. "
@@ -178,7 +181,7 @@ void Partitioning::make_contracted_fracture_partition() {
     }
     switch (in_.val<PartitionTool>("tool")) {
     case PETSc:
-        graph_ = new SparseGraphPETSC(*contracted_ds);
+        graph_ = new SparseGraphPETSC(*contracted_ds, in_.val<std::string>("petsc_type"));
         break;
     case METIS:
         graph_ = new SparseGraphMETIS(*contracted_ds);
@@ -302,7 +305,7 @@ void Partitioning::make_partition() {
     switch ( in_.val<PartitionTool>("tool")) {
     case PETSc:
         init_el_ds_ = new Distribution(DistributionBlock(), mesh_->n_elements(), mesh_->get_comm() );  // initial distr.
-        graph_ = new SparseGraphPETSC(*init_el_ds_);
+        graph_ = new SparseGraphPETSC(*init_el_ds_, in_.val<std::string>("petsc_type"));
 
         break;
     case METIS:

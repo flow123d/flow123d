@@ -344,6 +344,30 @@ void SparseGraphPETSC::allocate_sparse_graph(int lsize_vtxs, int lsize_adj)
 }
 
 
+void SparseGraphPETSC::set_partitioner_from_options()
+{
+    if (petsc_type_.empty()) {
+        chkerr(MatPartitioningSetFromOptions(petsc_part));
+        return;
+    }
+
+    const char option[] = "-mat_partitioning_type";
+    const char *old_value = nullptr;
+    PetscBool had_option = PETSC_FALSE;
+    chkerr(PetscOptionsFindPair(nullptr, nullptr, option, &old_value, &had_option));
+    const std::string saved_value = old_value ? old_value : "";
+
+    // The chosen backend must see its options during MatPartitioningSetFromOptions.
+    PetscErrorCode error = PetscOptionsSetValue(nullptr, option, petsc_type_.c_str());
+    if (!error) error = MatPartitioningSetFromOptions(petsc_part);
+    const PetscErrorCode restore_error = had_option
+        ? PetscOptionsSetValue(nullptr, option, saved_value.empty() ? nullptr : saved_value.c_str())
+        : PetscOptionsClearValue(nullptr, option);
+    chkerr(error);
+    chkerr(restore_error);
+}
+
+
 void SparseGraphPETSC::partition(int *loc_part)
 {
 	ASSERT( adj && rows ).error("Can not make partition of non finalized graph.\n");
@@ -353,10 +377,10 @@ void SparseGraphPETSC::partition(int *loc_part)
     PetscCallAbort(comm, MatCreateMPIAdj(comm, vtx_distr.lsize(), vtx_distr.size(),
                                          rows, adj, adj_weights, &petsc_adj_mat));
     petsc_owns_adjacency_ = true;
-    MatPartitioningCreate(vtx_distr.get_comm(),& petsc_part);
-    MatPartitioningSetAdjacency(petsc_part, petsc_adj_mat);
-    MatPartitioningSetFromOptions(petsc_part);
-    MatPartitioningApply(petsc_part,&part_IS);
+    chkerr(MatPartitioningCreate(comm, &petsc_part));
+    chkerr(MatPartitioningSetAdjacency(petsc_part, petsc_adj_mat));
+    set_partitioner_from_options();
+    chkerr(MatPartitioningApply(petsc_part, &part_IS));
 
     // copy the partition array
     const PetscInt *is_array;
