@@ -1728,13 +1728,37 @@ LinSys::SolveInfo LinSys_PERMON::solve()
             chkerr(QPSetOperatorNullSpace(system, nullspace_decomposed));
             chkerr(MatDestroy(&nullspace_decomposed));
             chkerr(MatDestroy(&Rloc_reduced));
-            chkerr(PetscOptionsInsertString(NULL, "-qpt_dualize_Kplus_mp"));
+            // The Moore-Penrose variant wraps K^+ by the range projector of K.
+            // PERMON evaluates this projector as a global coarse problem with
+            // R^T R, although R is block-diagonal, so each K^+ application adds
+            // two global solves. Enable it by default, but let the user turn it
+            // off by '-qpt_dualize_Kplus_mp 0'; the nullspace-based regularization
+            // then still provides a generalized inverse of K.
+            PetscBool kplus_mp_set = PETSC_FALSE;
+            chkerr(PetscOptionsHasName(NULL, NULL, "-qpt_dualize_Kplus_mp", &kplus_mp_set));
+            if (!kplus_mp_set)
+                chkerr(PetscOptionsInsertString(NULL, "-qpt_dualize_Kplus_mp"));
         }
         chkerr(MatDestroy(&Aloc_feti));
         chkerr(ISLocalToGlobalMappingDestroy(&mapping));
         chkerr(ISDestroy(&isnz));
         chkerr(QPFetiSetUp(system));
         chkerr(filter_dependent_feti_gluing_rows(comm_, system));
+        {
+            // PERMON solves the FETI coarse problem G*G^T by parallel MUMPS on
+            // the whole communicator by default; for this small matrix the solve
+            // is latency bound and costs a large part of each iteration on many ranks.
+            // Default to a redundant sequential solve on every rank, unless the
+            // user sets the option. The prefix follows QPSetOptionsPrefix("permon_")
+            // and the "dual_" prefix appended by QPTDualize.
+            const char redundancy_option[] = "-permon_dual_qppf_redundancy";
+            PetscBool redundancy_set = PETSC_FALSE;
+            chkerr(PetscOptionsHasName(NULL, NULL, redundancy_option, &redundancy_set));
+            if (!redundancy_set) {
+                std::string redundancy_value = std::to_string(rows_ds_->np());
+                chkerr(PetscOptionsSetValue(NULL, redundancy_option, redundancy_value.c_str()));
+            }
+        }
         chkerr(PetscOptionsInsertString(NULL, "-feti"));
 
         // Set/Unset additional transformations, e.g -project 0 for projector avoiding FETI
