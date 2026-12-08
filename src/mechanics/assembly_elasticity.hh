@@ -204,8 +204,7 @@ public:
                     deform_i_high = deform_i_high - eq_fields_->cross_section(p_low)/n_neighs * (grad_deform_high*nv);
                 }
                 arma::vec3 diff_deform_i = deform_i_low - deform_i_high;
-                // TODO: Add the following line together with the commented out block of code below, implementing local_matrix_ngh assembly.
-//                double div_grad_deform_i = arma::trace(grad_deform_i);
+                double div_grad_deform_i = arma::trace(grad_deform_i);
                 arma::mat33 semi_grad_i = grad_deform_i + n_neighs/eq_fields_->cross_section(p_low)*arma::kron(diff_deform_i,nv.t());
                 arma::mat33 semi_sym_grad_i = 0.5*(semi_grad_i + semi_grad_i.t());
 
@@ -218,45 +217,20 @@ public:
                         deform_j_high = deform_j_high - eq_fields_->cross_section(p_low)/n_neighs * (grad_deform_high*nv);
                     }
                     arma::vec3 diff_deform_j = deform_j_low - deform_j_high;
-                    // TODO: Add the following line together with the commented out block of code below, implementing local_matrix_ngh assembly.
-//                    double div_grad_deform_j = arma::trace(grad_deform_j);
+                    double div_grad_deform_j = arma::trace(grad_deform_j);
                     arma::mat33 semi_grad_j = grad_deform_j + n_neighs/eq_fields_->cross_section(p_low)*arma::kron(diff_deform_j,nv.t());
                     arma::mat33 semi_sym_grad_j = 0.5*(semi_grad_j + semi_grad_j.t());
 
                     local_matrix_[i * deform_join_.n_dofs_both() + j] +=
-                            (
-                                     eq_fields_->fracture_sigma(p_low)*eq_fields_->cross_section(p_low) / n_neighs
-                                     * arma::dot(semi_sym_grad_i, eq_fields_->stress_tensor(p_low,semi_sym_grad_j))
-
-                                     // This term corrects the tangential part of the above product so that there is no
-                                     // dependence on fracture_sigma.
-                                     // TODO: Fracture_sigma should be possibly removed and replaced by anisotropic elasticity.
-                                     + (1-eq_fields_->fracture_sigma(p_low))*eq_fields_->cross_section(p_low) / n_neighs
-                                       * arma::dot(0.5*(grad_deform_i+grad_deform_i.t()), eq_fields_->stress_tensor(p_low,0.5*(grad_deform_j+grad_deform_j.t())))
-                            )*JxW_join_(p_high);
-                    // TODO:
-                    // - replace the code block above (evaluation of local_matrix item)
-                    // - in old code:
-//                            eq_fields_->fracture_sigma(p_low)*(
-//                                arma::dot(
-//                                    vf-vi,
-//                                    2/eq_fields_->cross_section(p_low)*(eq_fields_->lame_mu(p_low)*(uf-ui)+(eq_fields_->lame_mu(p_low)+eq_fields_->lame_lambda(p_low))*(arma::dot(uf-ui,nv)*nv))
-//                                        + eq_fields_->lame_mu(p_low)*arma::trans(guft)*nv
-//                                        + eq_fields_->lame_lambda(p_low)*divuft*nv
-//                                )
-//                                - arma::dot(gvft, eq_fields_->lame_mu(p_low)*arma::kron(nv,ui.t()) + eq_fields_->lame_lambda(p_low)*arma::dot(ui,nv)*arma::eye(3,3))
-//                            )*fe_values_sub_.JxW(k);
-                    // - use new implementation below:
-                    // It is mathematically equivalent, but the below code is more readable.
-//                            (
-//                                eq_fields_->fracture_sigma(p_low) * 2/eq_fields_->cross_section(p_low) * (
-//                                    eq_fields_->lame_mu(p_low)*arma::dot(diff_deform_i,diff_deform_j)
-//                                    + (eq_fields_->lame_mu(p_low)+eq_fields_->lame_lambda(p_low))*arma::dot(diff_deform_j,nv)*arma::dot(diff_deform_i,nv)
-//                                )
-//                                + eq_fields_->lame_mu(p_low)*( arma::dot(diff_deform_i,grad_deform_j.t()*nv) + arma::dot(diff_deform_j,grad_deform_i.t()*nv) )
-//                  // On the previous line, the following could perhaps be used:        semi_grad_j.t()                                 semi_grad_i.t()
-//                                + eq_fields_->lame_lambda(p_low)*( div_grad_deform_j*arma::dot(diff_deform_i,nv) + div_grad_deform_i*arma::dot(diff_deform_j,nv) )
-//                            )*JxW_join_(p_high) * 2/cell_lower_dim.elm()->n_neighs_vb();
+                            (eq_fields_->cross_section(p_low) / n_neighs
+                                 * arma::dot(0.5*(grad_deform_i+grad_deform_i.t()), eq_fields_->stress_tensor(p_low,0.5*(grad_deform_j+grad_deform_j.t())))
+                             + eq_fields_->fracture_sigma(p_low) * (
+                                 n_neighs / eq_fields_->cross_section(p_low) * (
+                                     eq_fields_->lame_mu(p_low)*arma::dot(diff_deform_i,diff_deform_j)
+                                     + (eq_fields_->lame_mu(p_low)+eq_fields_->lame_lambda(p_low))*arma::dot(diff_deform_j,nv)*arma::dot(diff_deform_i,nv))
+                                 + eq_fields_->lame_mu(p_low)*(arma::dot(diff_deform_i,(grad_deform_j+grad_deform_j.t())*nv) + arma::dot(diff_deform_j,(grad_deform_i+grad_deform_i.t())*nv))
+                                 + eq_fields_->lame_lambda(p_low)*(div_grad_deform_j*arma::dot(diff_deform_i,nv) + div_grad_deform_i*arma::dot(diff_deform_j,nv))
+                             ))*JxW_join_(p_high);
                 }
             }
 
