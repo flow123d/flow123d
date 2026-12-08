@@ -348,8 +348,11 @@ void SparseGraphPETSC::partition(int *loc_part)
 {
 	ASSERT( adj && rows ).error("Can not make partition of non finalized graph.\n");
 
-    MatCreateMPIAdj(vtx_distr.get_comm(), vtx_distr.lsize(),vtx_distr.size(),
-            rows, adj,adj_weights, &petsc_adj_mat);
+    const MPI_Comm comm = vtx_distr.get_comm();
+    // PETSc can take ownership of the arrays before an assembly error is reported.
+    PetscCallAbort(comm, MatCreateMPIAdj(comm, vtx_distr.lsize(), vtx_distr.size(),
+                                         rows, adj, adj_weights, &petsc_adj_mat));
+    petsc_owns_adjacency_ = true;
     MatPartitioningCreate(vtx_distr.get_comm(),& petsc_part);
     MatPartitioningSetAdjacency(petsc_part, petsc_adj_mat);
     MatPartitioningSetFromOptions(petsc_part);
@@ -369,11 +372,11 @@ SparseGraphPETSC::~SparseGraphPETSC()
     chkerr(MatPartitioningDestroy(&petsc_part));
     chkerr(MatDestroy(&petsc_adj_mat));
 
-    if (adj) PetscFree(adj);
-    if (rows) PetscFree(rows);
-    if (adj_weights) PetscFree(adj_weights);
-
-    // automaticaly calls base class destructor
+    if (!petsc_owns_adjacency_) {
+        chkerr(PetscFree(adj));
+        chkerr(PetscFree(rows));
+        chkerr(PetscFree(adj_weights));
+    }
 }
 
 

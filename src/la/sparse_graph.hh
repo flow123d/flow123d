@@ -199,7 +199,10 @@ public:
     virtual void partition(int *loc_part);
 
 private:
+    /// Distributed PETSc adjacency matrix for the local graph rows.
     Mat petsc_adj_mat;
+    /// Whether petsc_adj_mat owns the local rows, adj and adj_weights arrays.
+    bool petsc_owns_adjacency_ = false;
     MatPartitioning petsc_part;
     IS part_IS;
 
