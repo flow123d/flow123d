@@ -158,16 +158,10 @@ public:
     	if (dim == 3) return;
         ASSERT_EQ(cell_lower_dim.dim(), dim).error("Dimension of element mismatch!");
 
-        dof_indices_ = cell_lower_dim.get_loc_dof_indices();
-        for(unsigned int i=0; i<dof_indices_.n_elem; ++i) {
-            side_dof_indices_[i] = dof_indices_[i];
-        }
-
+        LocDofVec dof_indices_low = cell_lower_dim.get_loc_dof_indices();
 		DHCellAccessor cell_higher_dim = eq_data_->dh_->cell_accessor_from_element( neighb_side.element().idx() );
-        dof_indices_ = cell_higher_dim.get_loc_dof_indices();
-        for(unsigned int i=0; i<dof_indices_.n_elem; ++i) {
-            side_dof_indices_[i+n_dofs_ngh_[0]] = dof_indices_[i];
-        }
+		LocDofVec dof_indices_high = cell_higher_dim.get_loc_dof_indices();
+		side_dof_indices_ = arma::join_cols(dof_indices_low, dof_indices_high);
 
         // TODO: Remove this unused code.
         // // mark dofs that do not contribute to dimjoin coupling
@@ -236,7 +230,7 @@ public:
 
         }
 
-        eq_data_->ls->mat_set_values_local(n_dofs_ngh_[0]+n_dofs_ngh_[1], &(side_dof_indices_[0]), n_dofs_ngh_[0]+n_dofs_ngh_[1], &(side_dof_indices_[0]), &(local_matrix_[0]));
+        eq_data_->ls->mat_set_values_local(deform_join_.n_dofs_both(), side_dof_indices_.memptr(), deform_join_.n_dofs_both(), side_dof_indices_.memptr(), &(local_matrix_[0]));
     }
 
 
@@ -261,7 +255,7 @@ private:
     std::vector<unsigned int> n_dofs_ngh_;                              ///< Number of dofs on lower and higher dimension element (vector of 2 items)
 
     LocDofVec dof_indices_;                                             ///< Vector of global DOF indices
-    vector<LongIdx> side_dof_indices_;                                  ///< vector of DOF indices in neighbour calculation.
+    LocDofVec side_dof_indices_;                                        ///< vector of DOF indices in neighbour calculation.
     vector<PetscScalar> local_matrix_;                                  ///< Auxiliary vector for assemble methods
 
     std::shared_ptr<BulkIntegralAcc<dim>> bulk_integral_;               ///< Bulk integral of assembly class
