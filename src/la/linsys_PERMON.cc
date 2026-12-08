@@ -30,6 +30,7 @@
 #include "petscblaslapack.h"
 #include "permonvec.h"
 #include "permonmat.h"
+#include "permon/private/qpimpl.h"
 #include "system/sys_profiler.hh"
 #include "system/system.hh"
 #include "fem/dofhandler.hh"
@@ -1120,6 +1121,194 @@ PetscErrorCode compute_qp_lagrangian_residual_norm(QP qp, PetscReal *norm)
     PetscFunctionReturn(PETSC_SUCCESS);
 }
 
+/// Append an absolute residual norm. A negative value denotes unavailable data.
+void append_residual(std::string &report, const char *name, PetscReal norm)
+{
+    if (norm < 0.0) report += fmt::format(" {}=n/a", name);
+    else report += fmt::format(" {}={:.6e}", name, norm);
+}
+
+/**
+ * Evaluate B*x-c in the row layout of B. A null c denotes a homogeneous
+ * constraint. The caller owns the returned vector, which is null when B
+ * does not support forward multiplication.
+ */
+PetscErrorCode create_constraint_residual(Mat B, Vec c, Vec x, Vec *residual)
+{
+    PetscBool can_multiply;
+
+    PetscFunctionBegin;
+    *residual = NULL;
+    PetscCall(MatHasOperation(B, MATOP_MULT, &can_multiply));
+    if (!can_multiply) PetscFunctionReturn(PETSC_SUCCESS);
+
+    PetscCall(MatCreateVecs(B, NULL, residual));
+    PetscCall(MatMult(B, x, *residual));
+    if (c) PetscCall(VecAXPY(*residual, -1.0, c));
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/// Append the absolute 2-norm of a nonempty equality block.
+PetscErrorCode append_equality_residual(std::string &report, const char *name, Mat B, Vec c, Vec x)
+{
+    PetscInt rows;
+    Vec residual = NULL;
+    PetscReal norm = -1.0;
+
+    PetscFunctionBegin;
+    if (!B) PetscFunctionReturn(PETSC_SUCCESS);
+    PetscCall(MatGetSize(B, &rows, NULL));
+    if (!rows) PetscFunctionReturn(PETSC_SUCCESS);
+
+    PetscCall(create_constraint_residual(B, c, x, &residual));
+    if (residual) PetscCall(VecNorm(residual, NORM_2, &norm));
+    PetscCall(VecDestroy(&residual));
+    append_residual(report, name, norm);
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * Report the Dirichlet and gluing blocks of the primal equalities. The FETI
+ * solution uses reduced, decomposed DOFs. QPFetiSetUp appends the homogeneous
+ * gluing block after the optional Dirichlet block, and row filtering
+ * preserves this order. The QP owns all matrix blocks and RHS subvectors.
+ */
+PetscErrorCode append_primal_equality_residuals(std::string &report, QP primal, Vec x, bool feti)
+{
+    Mat B = NULL;
+    Vec c = NULL;
+    PetscBool nested;
+    PetscInt row_blocks, col_blocks;
+
+    PetscFunctionBegin;
+    PetscCall(QPGetEq(primal, &B, &c));
+    if (!B) PetscFunctionReturn(PETSC_SUCCESS);
+    if (!feti) {
+        PetscCall(append_equality_residual(report, "dirichlet_l2", B, c, x));
+        PetscFunctionReturn(PETSC_SUCCESS);
+    }
+
+    PetscCall(PetscObjectTypeCompareAny((PetscObject)B, &nested, MATNEST, MATNESTPERMON, ""));
+    if (nested) {
+        PetscCall(MatNestGetSize(B, &row_blocks, &col_blocks));
+        if (col_blocks == 1 && (row_blocks == 1 || row_blocks == 2)) {
+            Mat gluing = NULL;
+            if (row_blocks == 2) {
+                Mat dirichlet = NULL;
+                Vec prescribed = NULL;
+                PetscCall(MatNestGetSubMat(B, 0, 0, &dirichlet));
+                if (c) PetscCall(VecNestGetSubVec(c, 0, &prescribed));
+                PetscCall(append_equality_residual(report, "dirichlet_l2", dirichlet, prescribed, x));
+            }
+            PetscCall(MatNestGetSubMat(B, row_blocks - 1, 0, &gluing));
+            PetscCall(append_equality_residual(report, "gluing_l2", gluing, NULL, x));
+            PetscFunctionReturn(PETSC_SUCCESS);
+        }
+    }
+
+    PetscCall(append_equality_residual(report, "equality_l2", B, c, x));
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * Report feasibility and componentwise complementarity for B_I*x<=c_I.
+ * The primal QP owns the reconstructed multiplier in the row layout of B_I,
+ * including after scaling or dualization. PERMON exposes this vector only
+ * through its private QP header.
+ */
+PetscErrorCode append_contact_residuals(std::string &report, QP primal, Vec x)
+{
+    Mat B = NULL;
+    Vec c = NULL, gap = NULL;
+    PetscInt rows;
+    PetscBool invalid = PETSC_TRUE;
+    PetscReal violation_l2 = -1.0, violation_max = -1.0;
+    PetscReal multiplier_violation = -1.0, complementarity = -1.0;
+
+    PetscFunctionBegin;
+    PetscCall(QPGetIneq(primal, &B, &c));
+    if (!B) PetscFunctionReturn(PETSC_SUCCESS);
+    PetscCall(MatGetSize(B, &rows, NULL));
+    if (!rows) PetscFunctionReturn(PETSC_SUCCESS);
+
+    PetscCall(create_constraint_residual(B, c, x, &gap));
+    Vec multiplier = primal->lambda_I;
+    if (multiplier) PetscCall(VecIsInvalidated(multiplier, &invalid));
+    if (gap || !invalid) {
+        Vec zero = NULL, work = NULL;
+        PetscCall(VecDuplicate(gap ? gap : multiplier, &zero));
+        PetscCall(VecDuplicate(zero, &work));
+        PetscCall(VecSet(zero, 0.0));
+
+        if (gap) {
+            PetscCall(VecPointwiseMax(work, gap, zero));
+            PetscCall(VecNorm(work, NORM_2, &violation_l2));
+            PetscCall(VecNorm(work, NORM_INFINITY, &violation_max));
+        }
+        if (!invalid) {
+            PetscCall(VecPointwiseMin(work, multiplier, zero));
+            PetscCall(VecNorm(work, NORM_2, &multiplier_violation));
+            if (gap) {
+                PetscCall(VecPointwiseMult(work, multiplier, gap));
+                PetscCall(VecNorm(work, NORM_2, &complementarity));
+            }
+        }
+        PetscCall(VecDestroy(&work));
+        PetscCall(VecDestroy(&zero));
+    }
+    PetscCall(VecDestroy(&gap));
+
+    append_residual(report, "contact_violation_l2", violation_l2);
+    append_residual(report, "contact_violation_max", violation_max);
+    append_residual(report, "contact_multiplier_violation_l2", multiplier_violation);
+    append_residual(report, "contact_complementarity_l2", complementarity);
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * Report residuals after PERMON has mapped the solution back through the
+ * QP chain. The primal is the global constrained QP without FETI or the
+ * decomposed QP before any scaling, dualization or projection with FETI.
+ * A null primal denotes the unconstrained linear path. The QP chain owns
+ * the primal and dual data, including the multiplier vector of the
+ * unprojected dual QP used for its coarse equality residual.
+ */
+PetscErrorCode report_qp_residuals(QP root, QP primal, QPS solver, bool feti, PetscReal solution_precision)
+{
+    const char *solver_type = NULL;
+    PetscReal solver_norm;
+
+    PetscFunctionBegin;
+    PetscCall(QPSGetType(solver, &solver_type));
+    PetscCall(QPSGetResidualNorm(solver, &solver_norm));
+    std::string report = fmt::format("[PERMON residuals] solver={}", solver_type);
+    append_residual(report, "qps_rnorm", solver_norm);
+    append_residual(report, primal ? "stationarity_l2" : "linear_l2", solution_precision);
+
+    if (primal) {
+        Vec x = NULL;
+        PetscCall(QPGetSolutionVector(primal, &x));
+        PetscCall(append_primal_equality_residuals(report, primal, x, feti));
+        PetscCall(append_contact_residuals(report, primal, x));
+
+        QP dual = NULL;
+        // QPChainFind compares transform addresses, including transforms with extra arguments.
+        const auto dualize = reinterpret_cast<PetscErrorCode (*)(QP)>(
+            reinterpret_cast<PetscVoidFn *>(QPTDualize));
+        PetscCall(QPChainFind(root, dualize, &dual));
+        if (dual) {
+            Mat G = NULL;
+            Vec e = NULL, lambda = NULL;
+            PetscCall(QPGetEq(dual, &G, &e));
+            PetscCall(QPGetSolutionVector(dual, &lambda));
+            PetscCall(append_equality_residual(report, "dual_coarse_eq_l2", G, e, lambda));
+        }
+    }
+
+    MessageOut().fmt("{}\n", report);
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
 } // namespace
 
 const it::Record & LinSys_PERMON::get_input_type() {
@@ -1627,6 +1816,8 @@ LinSys::SolveInfo LinSys_PERMON::solve()
         VecAXPY(residual_,-1.0, rhs_);
         VecNorm(residual_, NORM_2, &solution_precision_);
     }
+
+    chkerr(report_qp_residuals(system, primal_qp, solver, use_feti_, solution_precision_));
 
     // TODO: I do not understand this 
     //Profiler::instance()->set_timer_subframes("SOLVING MH SYSTEM", nits);
