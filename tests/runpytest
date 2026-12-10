@@ -27,6 +27,14 @@ for case in data['test_cases']:
     proc = case.get('proc', [1])
     if not isinstance(proc, list) or any(type(n) is not int or n < 1 for n in proc):
         sys.exit("User error: 'test_cases/proc' must be a list of positive integers!")
+
+scripts = sum(len(case['files']) for case in data['test_cases'])
+n_tests = sum(len(case.get('proc', [1])) * len(case['files']) for case in data['test_cases'])
+sys.stdout.buffer.write(str(scripts).encode('ascii') + b'\0')
+sys.stdout.buffer.write(str(n_tests).encode('ascii') + b'\0')
+
+for case in data['test_cases']:
+    proc = case.get('proc', [1])
     for script in case['files']:
         for n in proc:
             sys.stdout.buffer.write(os.fsencode(os.path.join(test_dir, script)) + b'\0')
@@ -39,9 +47,16 @@ PY
     passed=0
     failed=0
     test_order=1
-    n_tests=10
     results=()
     started=$SECONDS
+    exec 3< "$script_list"
+    IFS= read -r -d '' n_scripts <&3
+    IFS= read -r -d '' n_tests <&3
+    printf 'configuration:\n%s\n  %-18s%d\n  %-18s%d\n%s\n%s\n' \
+        '---------------------------------------------------------------------' \
+        'Python scripts' "$n_scripts" 'total cases' "$n_tests" \
+        '---------------------------------------------------------------------' \
+        'execution:'
     while IFS= read -r -d '' script <&3 && IFS= read -r -d '' proc <&3; do
         case_started=$SECONDS
         echo "---------------------------------------------------------------------"
@@ -59,7 +74,8 @@ PY
         echo "---------------------------------------------------------------------"
         echo
         ((test_order+=1))
-    done 3< "$script_list"
+    done
+    exec 3<&-
     echo "---------------------------------------------------------------------"
     echo "SUMMARY"
     echo " --------------------------------------------------------------------"
