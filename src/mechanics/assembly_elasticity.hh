@@ -775,7 +775,7 @@ public:
 		dof_indices_ = cell_higher_dim.get_loc_dof_indices();
 
         vector<LongIdx> lower_nodes;
-        for (unsigned int i=0; i<dim; i++)
+        for (unsigned int i=0; i<cell_lower_dim.elm()->n_nodes(); i++)
             lower_nodes.push_back(cell_lower_dim.elm().node(i).idx());
 
         vector<double> ignore_dofs(n_dofs_, false);
