@@ -25,6 +25,9 @@ test_cases:
   - 30_3d_block_load.yaml
   - 31_3d_block_initial_stress.yaml
 - files:
+  - 28_square_frac_x_feti.yaml
+  proc: [1]
+- files:
   - 04_terzaghi_3d.yaml
   - 05_mandel_3d.yaml
   time_limit: 200

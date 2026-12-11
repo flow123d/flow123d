@@ -23,7 +23,6 @@
 #include "fields/field.hh"
 #include "fields/field_fe.hh"
 #include "fields/multi_field.hh"
-#include "la/linsys.hh"
 #include "la/vector_mpi.hh"
 #include "fields/equation_output.hh"
 #include "coupling/equation.hh"
@@ -34,11 +33,13 @@ class Distribution;
 class OutputTime;
 class DOFHandlerMultiDim;
 template<unsigned int dim> class FiniteElement;
+class LinSys_PERMON;
 class Elasticity;
 template<unsigned int dim, class EqData> class StiffnessAssemblyElasticity;
 template<unsigned int dim, class EqData> class RhsAssemblyElasticity;
 template<unsigned int dim, class EqData> class ConstraintAssemblyElasticity;
 template<unsigned int dim, class EqData> class OutpuFieldsAssemblyElasticity;
+template<unsigned int dim, class EqData> class DirichletAssemblyElasticity;
 template< template<IntDim...> class DimAssembly> class GenericAssembly;
 
 
@@ -115,13 +116,10 @@ public:
    	    typedef Elasticity::EqFields EqFields;
 
 		EqData(shared_ptr<EqFields> eq_fields)
-        : eq_fields_(eq_fields), ls(nullptr), constraint_matrix(nullptr), constraint_vec(nullptr) {}
+        : eq_fields_(eq_fields), ls(nullptr), constraint_matrix(nullptr), constraint_vec(nullptr),
+		  dirichlet_matrix(nullptr), dirichlet_vec(nullptr) {}
 
-		~EqData() {
-		    if (ls!=nullptr) delete ls;
-            if (constraint_matrix!=nullptr) MatDestroy(&constraint_matrix);
-            if (constraint_vec!=nullptr) VecDestroy(&constraint_vec);
-		}
+		~EqData();
 
 		/// Create DOF handler objects
         void create_dh(Mesh * mesh);
@@ -141,13 +139,25 @@ public:
     	// @{
 
     	/// Linear algebraic system.
-    	LinSys *ls;
+    	LinSys_PERMON *ls;
 
         Mat constraint_matrix;
         Vec constraint_vec;
 
-        // map local element -> constraint index
+        // map element -> global constraint row index
         std::map<LongIdx,LongIdx> constraint_idx;
+        // map owned element -> local constraint row index
+        std::map<LongIdx,LongIdx> constraint_idx_local;
+
+		Mat dirichlet_matrix;
+		Vec dirichlet_vec;
+		std::vector<unsigned int> dirichlet_dofs;
+		std::vector<double> dirichlet_coefs;
+		std::vector<double> dirichlet_values;
+		std::vector<unsigned int> dirichlet_row_starts;
+
+		bool fix_nullspace;
+		bool dirichlet_by_eq; // enforce Dirichlet b.c. by equality constraints
 
     	// @}
 
@@ -188,6 +198,7 @@ public:
     template<unsigned int dim> using RhsAssemblyDim = RhsAssemblyElasticity<dim, EqData>;
     template<unsigned int dim> using ConstraintAssemblyDim = ConstraintAssemblyElasticity<dim, EqData>;
     template<unsigned int dim> using OutpuFieldsAssemblyDim = OutpuFieldsAssemblyElasticity<dim, OutputEqData>;
+    template<unsigned int dim> using DirichletAssemblyDim = DirichletAssemblyElasticity<dim, EqData>;
 
 
     /**
@@ -238,8 +249,7 @@ public:
 
     void calculate_cumulative_balance();
 
-	const Vec &get_solution()
-	{ return eq_data_->ls->get_solution(); }
+	const Vec &get_solution();
 
 	inline EqFields &eq_fields() { return *eq_fields_; }
 
@@ -275,7 +285,9 @@ private:
 	std::shared_ptr<OutputEqData> output_eq_data_;
 
     /// Indicator of contact conditions on fractures.
-    bool has_contact_;
+    bool use_contacts_;
+
+	bool view_matrices;
 
     
 	// @}
@@ -302,6 +314,7 @@ private:
     GenericAssembly< RhsAssemblyDim > * rhs_assembly_;
     GenericAssembly< ConstraintAssemblyDim > * constraint_assembly_;
     GenericAssembly< OutpuFieldsAssemblyDim > * output_fields_assembly_;
+    GenericAssembly< DirichletAssemblyDim > * dirichlet_assembly_;
 
 };
 
