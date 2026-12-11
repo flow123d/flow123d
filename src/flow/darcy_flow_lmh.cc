@@ -952,19 +952,14 @@ void DarcyLMH::allocate_mh_matrix()
     std::vector<LongIdx> tmp_rows;
     tmp_rows.reserve(200);
 
-    std::vector<LongIdx> dofs, dofs_ngh;
-    dofs.reserve(eq_data_->dh_cr_->max_elem_dofs());
-    dofs_ngh.reserve(eq_data_->dh_cr_->max_elem_dofs());
-
     // DebugOut() << "Allocate new schur\n";
     for ( DHCellAccessor dh_cell : eq_data_->dh_cr_->own_range() ) {
         ElementAccessor<3> ele = dh_cell.elm(); 
 
         const uint ndofs = dh_cell.n_dofs();
-        dofs.resize(dh_cell.n_dofs());
-        dh_cell.get_dof_indices(dofs);
+        GlobalDofVec dofs = dh_cell.get_dof_indices();
 
-        int* dofs_ptr = dofs.data();
+        int* dofs_ptr = dofs.memptr();
         lin_sys_schur().mat_set_values(ndofs, dofs_ptr, ndofs, dofs_ptr, zeros);
         
         tmp_rows.clear();
@@ -979,9 +974,7 @@ void DarcyLMH::allocate_mh_matrix()
             // neighbor cell owning neighb_side
             DHCellAccessor dh_neighb_cell = neighb_side.cell();
             
-            const uint ndofs_ngh = dh_neighb_cell.n_dofs();
-            dofs_ngh.resize(ndofs_ngh);
-            dh_neighb_cell.get_dof_indices(dofs_ngh);
+            GlobalDofVec dofs_ngh = dh_neighb_cell.get_dof_indices();
 
             // local index of pedge dof on neighboring cell
             tmp_rows.push_back(dofs_ngh[neighb_side.side().side_idx()]);
@@ -1571,12 +1564,11 @@ void dofs_range(unsigned int n_dofs, unsigned int &min, unsigned int &max, unsig
 
 std::vector<int> DarcyLMH::get_component_indices_vec(unsigned int component) const {
 	ASSERT_LT(component, 3).error("Invalid component!");
-	unsigned int i, n_dofs, min, max;
+	unsigned int i, min, max;
     std::vector<int> dof_vec;
-    std::vector<LongIdx> dof_indices(eq_data_->dh_->max_elem_dofs());
 	for ( DHCellAccessor dh_cell : eq_data_->dh_->own_range() ) {
-        n_dofs = dh_cell.get_dof_indices(dof_indices);
-        dofs_range(n_dofs, min, max, component);
+        GlobalDofVec dof_indices = dh_cell.get_dof_indices();
+        dofs_range(dof_indices.n_elem, min, max, component);
         for (i=min; i<max; ++i) dof_vec.push_back(dof_indices[i]);
     }
 	return dof_vec;
