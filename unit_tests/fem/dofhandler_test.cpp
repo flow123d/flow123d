@@ -66,6 +66,10 @@ TEST(DOFHandler, test_all) {
         own_elem[elem_idx] = true;
         indices[elem_idx].resize(dh.max_elem_dofs());
     	cell.get_dof_indices(indices[elem_idx]);
+        GlobalDofVec global_indices = cell.get_dof_indices();
+        EXPECT_EQ(indices[elem_idx].size(), global_indices.n_elem);
+        for (unsigned int i = 0; i < global_indices.n_elem; ++i)
+            EXPECT_EQ(indices[elem_idx][i], global_indices[i]);
     }
 
     // dof at node 1 is shared by elements 2, 3

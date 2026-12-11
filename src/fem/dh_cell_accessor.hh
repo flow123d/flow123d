@@ -80,6 +80,10 @@ public:
     unsigned int get_dof_indices(std::vector<LongIdx> &indices) const
     { return dof_handler_->get_dof_indices( *this, indices ); }
 
+    /// Return the global dof indices associated with this cell.
+    inline GlobalDofVec get_dof_indices() const
+    { return dof_handler_->get_dof_indices(*this); }
+
     /**
      * @brief Returns the local indices of dofs associated to the cell on the local process.
      *
