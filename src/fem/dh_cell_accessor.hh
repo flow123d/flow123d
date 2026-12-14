@@ -73,12 +73,10 @@ public:
     }
 
     /**
-     * @brief Fill vector of the global indices of dofs associated to the cell.
-     *
-     * @param indices Vector of dof indices on the cell.
+     * @brief Fill and return vector of the global indices of dofs associated to the cell.
      */
-    unsigned int get_dof_indices(std::vector<LongIdx> &indices) const
-    { return dof_handler_->get_dof_indices( *this, indices ); }
+    inline GlobalDofVec get_dof_indices() const
+    { return dof_handler_->get_dof_indices(*this); }
 
     /**
      * @brief Returns the local indices of dofs associated to the cell on the local process.

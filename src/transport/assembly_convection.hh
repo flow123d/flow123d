@@ -385,8 +385,6 @@ public:
         elm_meassures_.resize(eq_data_->max_edg_sides);
         all_elem_dofs_.resize(eq_data_->max_edg_sides-1);
         row_values_.resize(eq_data_->max_edg_sides-1);
-        dof_indices_i_.resize(1);
-        dof_indices_j_.resize(1);
     }
 
     /// Assembles the fluxes between sides of elements of the same dimension.
@@ -397,7 +395,7 @@ public:
         edg_flux = 0.0;
         for( DHCellSide edge_side : edge_side_range )
         {
-            edge_side.cell().get_dof_indices(dof_indices_i_);
+            dof_indices_i_ = edge_side.cell().get_dof_indices();
             side_dofs_[sid] = dof_indices_i_[0];
             elm_meassures_[sid] = edge_side.element().measure();
             auto p = *( edge_integral_->points(edge_side).begin() );
@@ -434,8 +432,8 @@ public:
 
         auto p_high = *( coupling_integral_->points(neighb_side).begin() );
 
-        cell_lower_dim.get_dof_indices(dof_indices_i_);
-        neighb_side.cell().get_dof_indices(dof_indices_j_);
+        dof_indices_i_ = cell_lower_dim.get_dof_indices();
+        dof_indices_j_ = neighb_side.cell().get_dof_indices();
         flux = eq_fields_->side_flux(p_high, normal_join_(p_high), JxW_join_(p_high));
 
         // volume source - out-flow from higher dimension
@@ -464,7 +462,7 @@ public:
     void end() override
     {
         for ( DHCellAccessor dh_cell : eq_data_->dh_->own_range() ) {
-            dh_cell.get_dof_indices(dof_indices_i_);
+            dof_indices_i_ = dh_cell.get_dof_indices();
             MatSetValue(eq_data_->tm, dof_indices_i_[0], dof_indices_i_[0], eq_data_->cfl_flow_.get(dh_cell.local_idx()), INSERT_VALUES);
 
             eq_data_->cfl_flow_.set(dh_cell.local_idx(), fabs(eq_data_->cfl_flow_.get(dh_cell.local_idx())) );
@@ -487,7 +485,7 @@ private:
     /// Sub field set contains fields used in calculation.
     FieldSet used_fields_;
 
-    vector<LongIdx> dof_indices_i_, dof_indices_j_;        ///< Global DOF indices.
+    GlobalDofVec dof_indices_i_, dof_indices_j_;           ///< Global DOF indices.
 
     std::vector<LongIdx> side_dofs_;
     std::vector<double> side_flux_;

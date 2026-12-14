@@ -58,7 +58,6 @@ public:
     /// Initialize auxiliary vectors and other data members
     void initialize() {
         ndofs_ = this->n_dofs();
-        dof_indices_.resize(ndofs_);
         local_matrix_.resize(4*ndofs_*ndofs_);
         local_retardation_balance_vector_.resize(ndofs_);
         local_mass_balance_vector_.resize(ndofs_);
@@ -71,7 +70,7 @@ public:
     {
         ASSERT_EQ(cell.dim(), dim).error("Dimension of element mismatch!");
 
-        cell.get_dof_indices(dof_indices_);
+        dof_indices_ = cell.get_dof_indices();
 
         for (unsigned int sbi=0; sbi<eq_data_->n_substances(); ++sbi)
         {
@@ -129,7 +128,7 @@ public:
         FieldSet used_fields_;
 
         unsigned int ndofs_;                                      ///< Number of dofs
-        vector<LongIdx> dof_indices_;                             ///< Vector of global DOF indices
+        GlobalDofVec dof_indices_;                                ///< Vector of global DOF indices
         vector<PetscScalar> local_matrix_;                        ///< Auxiliary vector for assemble methods
         vector<PetscScalar> local_retardation_balance_vector_;    ///< Auxiliary vector for assemble mass matrix.
         vector<PetscScalar> local_mass_balance_vector_;           ///< Same as previous.
@@ -272,13 +271,12 @@ public:
         ndofs_ = this->n_dofs();
         unsigned int ndofs_high = this->n_dofs_high();
         qsize_lower_dim_ = this->quad_low_->size();
-        dof_indices_.resize(ndofs_high);
         side_dof_indices_vb_.resize(2*ndofs_high);
         local_matrix_.resize(4*ndofs_high*ndofs_high);
 
         for (unsigned int sid=0; sid<eq_data_->max_edg_sides; sid++)
         {
-            side_dof_indices_.push_back( vector<LongIdx>(ndofs_) );
+            side_dof_indices_.push_back( GlobalDofVec(ndofs_) );
         }
 
         averages.resize(eq_data_->max_edg_sides);
@@ -300,7 +298,7 @@ public:
         ASSERT_EQ(cell.dim(), dim).error("Dimension of element mismatch!");
         if (!cell.is_own()) return;
 
-        cell.get_dof_indices(dof_indices_);
+        dof_indices_ = cell.get_dof_indices();
 
         // assemble the local stiffness matrix
         for (unsigned int sbi=0; sbi<eq_data_->n_substances(); sbi++)
@@ -336,7 +334,7 @@ public:
         Side side = cell_side.side();
         const DHCellAccessor &cell = cell_side.cell();
 
-        cell.get_dof_indices(dof_indices_);
+        dof_indices_ = cell.get_dof_indices();
         unsigned int k;
         double gamma_l;
 
@@ -418,7 +416,7 @@ public:
         for( DHCellSide edge_side : edge_side_range )
         {
             auto dh_edge_cell = eq_data_->dh_->cell_accessor_from_element( edge_side.elem_idx() );
-            dh_edge_cell.get_dof_indices(side_dof_indices_[sid]);
+            side_dof_indices_[sid] = dh_edge_cell.get_dof_indices();
             ++sid;
         }
         auto zero_edge_side = *edge_side_range.begin();
@@ -583,14 +581,16 @@ public:
         // Note: use data members csection_ and velocity_ for appropriate quantities of lower dim element
 
         unsigned int n_dofs[2];
-        unsigned int n_indices = cell_lower_dim.get_dof_indices(dof_indices_);
+        dof_indices_ = cell_lower_dim.get_dof_indices();
+        unsigned int n_indices = dof_indices_.n_elem;
         for(unsigned int i=0; i<n_indices; ++i) {
             side_dof_indices_vb_[i] = dof_indices_[i];
         }
         n_dofs[0] = conc_join_shape_.n_dofs_low();
 
         DHCellAccessor cell_higher_dim = eq_data_->dh_->cell_accessor_from_element( neighb_side.element().idx() );
-        n_indices = cell_higher_dim.get_dof_indices(dof_indices_);
+        dof_indices_ = cell_higher_dim.get_dof_indices();
+        n_indices = dof_indices_.n_elem;
         for(unsigned int i=0; i<n_indices; ++i) {
             side_dof_indices_vb_[i+n_dofs[0]] = dof_indices_[i];
         }
@@ -651,8 +651,8 @@ private:
     unsigned int ndofs_;                                      ///< Number of dofs
     unsigned int qsize_lower_dim_;                            ///< Size of quadrature of dim-1
 
-    vector<LongIdx> dof_indices_;                             ///< Vector of global DOF indices
-    vector< vector<LongIdx> > side_dof_indices_;              ///< Vector of vectors of side DOF indices
+    GlobalDofVec dof_indices_;                                ///< Vector of global DOF indices
+    vector<GlobalDofVec> side_dof_indices_;                   ///< Vector of vectors of side DOF indices
     vector<LongIdx> side_dof_indices_vb_;                     ///< Vector of side DOF indices (assemble element-side fluxex)
     vector<PetscScalar> local_matrix_;                        ///< Auxiliary vector for assemble methods
 
@@ -715,7 +715,6 @@ public:
     /// Initialize auxiliary vectors and other data members
     void initialize() {
         ndofs_ = this->n_dofs();
-        dof_indices_.resize(ndofs_);
         local_rhs_.resize(ndofs_);
         local_source_balance_vector_.resize(ndofs_);
         local_source_balance_rhs_.resize(ndofs_);
@@ -730,7 +729,7 @@ public:
         ElementAccessor<3> elm = cell.elm();
         double source;
 
-        cell.get_dof_indices(dof_indices_);
+        dof_indices_ = cell.get_dof_indices();
 
         // assemble the local stiffness matrix
         for (unsigned int sbi=0; sbi<eq_data_->n_substances(); sbi++)
@@ -786,7 +785,7 @@ public:
 
         unsigned int ndofs_;                                      ///< Number of dofs
 
-        vector<LongIdx> dof_indices_;                             ///< Vector of global DOF indices
+        GlobalDofVec dof_indices_;                                ///< Vector of global DOF indices
         vector<PetscScalar> local_rhs_;                           ///< Auxiliary vector for set_sources method.
         vector<PetscScalar> local_source_balance_vector_;         ///< Auxiliary vector for set_sources method.
         vector<PetscScalar> local_source_balance_rhs_;            ///< Auxiliary vector for set_sources method.
@@ -836,7 +835,6 @@ public:
     /// Initialize auxiliary vectors and other data members
     void initialize() {
         ndofs_ = this->n_dofs();
-        dof_indices_.resize(ndofs_);
         local_rhs_.resize(ndofs_);
         local_flux_balance_vector_.resize(ndofs_);
     }
@@ -849,7 +847,7 @@ public:
         ElementAccessor<3> bc_elm = cell_side.cond().element_accessor();
 
         const DHCellAccessor &cell = cell_side.cell();
-        cell.get_dof_indices(dof_indices_);
+        dof_indices_ = cell.get_dof_indices();
 
         for (unsigned int sbi=0; sbi<eq_data_->n_substances(); sbi++)
         {
@@ -989,7 +987,7 @@ public:
         /// Sub field set contains fields used in calculation.
         FieldSet used_fields_;
 
-        vector<LongIdx> dof_indices_;                             ///< Vector of global DOF indices
+        GlobalDofVec dof_indices_;                                ///< Vector of global DOF indices
         vector<PetscScalar> local_rhs_;                           ///< Auxiliary vector for set_sources method.
         vector<PetscScalar> local_flux_balance_vector_;           ///< Auxiliary vector for set_boundary_conditions method.
         PetscScalar local_flux_balance_rhs_;                      ///< Auxiliary variable for set_boundary_conditions method.
@@ -1033,7 +1031,6 @@ public:
     /// Initialize auxiliary vectors and other data members
     void initialize() {
         ndofs_ = this->n_dofs();
-        dof_indices_.resize(ndofs_);
         local_matrix_.resize(4*ndofs_*ndofs_);
         local_rhs_.resize(ndofs_);
     }
@@ -1044,7 +1041,7 @@ public:
     {
         ASSERT_EQ(cell.dim(), dim).error("Dimension of element mismatch!");
 
-        cell.get_dof_indices(dof_indices_);
+        dof_indices_ = cell.get_dof_indices();
 
         for (unsigned int sbi=0; sbi<eq_data_->n_substances(); sbi++)
         {
@@ -1081,7 +1078,7 @@ public:
         FieldSet used_fields_;
 
         unsigned int ndofs_;                                      ///< Number of dofs
-        vector<LongIdx> dof_indices_;                             ///< Vector of global DOF indices
+        GlobalDofVec dof_indices_;                                ///< Vector of global DOF indices
         vector<PetscScalar> local_matrix_;                        ///< Auxiliary vector for assemble methods
         vector<PetscScalar> local_rhs_;                           ///< Auxiliary vector for set_sources method.
 
