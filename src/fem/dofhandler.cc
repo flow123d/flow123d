@@ -564,15 +564,12 @@ VectorMPI DOFHandlerMultiDim::create_vector()
 }
 
 
-unsigned int DOFHandlerMultiDim::get_dof_indices(const DHCellAccessor &cell, std::vector<LongIdx> &indices) const
-{
-  unsigned int ndofs = 0;
-  ndofs = cell_starts[cell.local_idx()+1]-cell_starts[cell.local_idx()];
-  indices.resize(ndofs);
-  for (unsigned int k=0; k<ndofs; k++)
-    indices[k] = local_to_global_dof_idx_[dof_indices[cell_starts[cell.local_idx()]+k]];
-  
-  return ndofs;
+GlobalDofVec DOFHandlerMultiDim::get_dof_indices(const DHCellAccessor &cell) const {
+    unsigned int ndofs = cell_starts[cell.local_idx()+1]-cell_starts[cell.local_idx()];
+    GlobalDofVec indices(ndofs);
+    for (unsigned int k=0; k<ndofs; k++)
+        indices[k] = local_to_global_dof_idx_[dof_indices[cell_starts[cell.local_idx()]+k]];
+    return indices;
 }
 
 
@@ -706,8 +703,8 @@ const DHCellAccessor DOFHandlerMultiDim::cell_accessor_from_element(unsigned int
 
 void DOFHandlerMultiDim::print_cell_dofs(stringstream &s, DHCellAccessor cell) const
 {
-    static std::vector<int> dofs(max_elem_dofs_);
-    auto ndofs = cell.get_dof_indices(dofs);
+    GlobalDofVec dofs = cell.get_dof_indices();
+    auto ndofs = dofs.n_rows;
     s << "-- cell " << cell.elm().input_id() << ": ";
     for (unsigned int idof=0; idof<ndofs; idof++)
     {

@@ -88,14 +88,10 @@ public:
 protected:
     
     /**
-     * @brief Fill vector of the global indices of dofs associated to the @p cell.
+     * @brief Fill and return vector of the global indices of dofs associated to the @p cell.
      *
      * @param cell The cell.
-     * @param indices Vector of dof indices on the cell.
      */
-    virtual unsigned int get_dof_indices(const DHCellAccessor &cell, std::vector<LongIdx> &indices) const = 0;
-
-    /// Return the global dof indices associated with the cell.
     virtual GlobalDofVec get_dof_indices(const DHCellAccessor &cell) const =0;
 
     /**
@@ -359,20 +355,8 @@ protected:
      * @brief Returns the global indices of dofs associated to the @p cell.
      *
      * @param cell The cell.
-     * @param indices Array of dof indices on the cell.
      */
-    unsigned int get_dof_indices(const DHCellAccessor &cell,
-                                 std::vector<LongIdx> &indices) const override;
-    
-    inline GlobalDofVec get_dof_indices(const DHCellAccessor &cell) const override {
-        std::vector<LongIdx> indices;
-        get_dof_indices(cell, indices);
-        GlobalDofVec result(indices.size());
-        for (unsigned int i = 0; i < indices.size(); ++i)
-            result[i] = indices[i];
-        return result;
-    }
-
+    GlobalDofVec get_dof_indices(const DHCellAccessor &cell) const override;
     /**
      * @brief Returns the indices of dofs associated to the @p cell on the local process.
      *
