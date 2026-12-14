@@ -1623,6 +1623,9 @@ LinSys::SolveInfo LinSys_PERMON::solve()
     }
 
     if (use_feti_) {
+        // Covers the MATIS conversion, FETI setup and QP transforms including
+        // dualization (factorization of local stiffness matrices).
+        START_TIMER("PERMON FETI setup");
 
         // create new matrix without zero rows
         Mat Afixed;
@@ -1762,7 +1765,10 @@ LinSys::SolveInfo LinSys_PERMON::solve()
         chkerr(PetscOptionsInsertString(NULL, "-feti"));
 
         // Set/Unset additional transformations, e.g -project 0 for projector avoiding FETI
-        chkerr(QPTFromOptions(system));
+        {
+            START_TIMER("PERMON QP transforms");
+            chkerr(QPTFromOptions(system));
+        }
         chkerr(print_feti_permon_nullspace_dimension(comm_, system));
         primal_qp = system;
         chkerr(VecDestroy(&feti_primal_scaling));
@@ -1805,7 +1811,10 @@ LinSys::SolveInfo LinSys_PERMON::solve()
     chkerr(QPSSetTolerances(solver, r_tol_, a_tol_, d_tol_, PETSC_DEFAULT));
     chkerr(QPSSetTolerances(solver, r_tol_, a_tol_, d_tol_,  max_it_));
     chkerr(QPSSetFromOptions(solver));
-    chkerr(QPSSetUp(solver)); // solvers may do additional QP tranformations
+    {
+        START_TIMER("PERMON QPS setup");
+        chkerr(QPSSetUp(solver)); // solvers may do additional QP tranformations
+    }
 
     // warm start the solver
     if (warm_solution_ != NULL) {
