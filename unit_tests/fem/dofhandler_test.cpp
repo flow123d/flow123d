@@ -58,18 +58,13 @@ TEST(DOFHandler, test_all) {
     
     dh.print();
     
-    std::vector<int> indices[5];
+    GlobalDofVec indices[5];
     std::vector<bool> own_elem(5, false); // hold if cell is own or ghost on process and can be evaluated (see tests)
     for ( DHCellAccessor cell : dh.local_range() )
     {
         auto elem_idx = cell.elm_idx();
         own_elem[elem_idx] = true;
-        indices[elem_idx].resize(dh.max_elem_dofs());
-    	cell.get_dof_indices(indices[elem_idx]);
-        GlobalDofVec global_indices = cell.get_dof_indices();
-        EXPECT_EQ(indices[elem_idx].size(), global_indices.n_elem);
-        for (unsigned int i = 0; i < global_indices.n_elem; ++i)
-            EXPECT_EQ(indices[elem_idx][i], global_indices[i]);
+        indices[elem_idx] = cell.get_dof_indices();
     }
 
     // dof at node 1 is shared by elements 2, 3
@@ -129,14 +124,13 @@ TEST(DOFHandler, test_all) {
     
     dh.print();
     
-    std::vector<int> indices[8];
+    GlobalDofVec indices[8];
     std::vector<bool> own_elem(8, false); // hold if cell is own or ghost on process and can be evaluated (see tests)
     for ( DHCellAccessor cell : dh.local_range() )
     {
         auto elem_idx = cell.elm_idx();
         own_elem[elem_idx] = true;
-        indices[elem_idx].resize(dh.max_elem_dofs());
-        cell.get_dof_indices(indices[elem_idx]);
+        indices[elem_idx] = cell.get_dof_indices();
     }
     
     // dof at node 1 is not shared by elements 1, 4, 5
@@ -280,14 +274,13 @@ TEST(DOFHandler, test_rt)
 
     dh.print();
 
-    std::vector<int> indices[8];
+    GlobalDofVec indices[8];
     std::vector<bool> own_elem(8, false); // hold if cell is own or ghost on process and can be evaluated (see tests)
     for ( DHCellAccessor cell : dh.local_range() )
     {
         auto elem_idx = cell.elm_idx();
         own_elem[elem_idx] = true;
-        indices[elem_idx].resize(dh.max_elem_dofs());
-        cell.get_dof_indices(indices[elem_idx]);
+        indices[elem_idx] = cell.get_dof_indices();
     }
 
     // dof at el. 1 side 1 equals dof at el. 2 side 0
