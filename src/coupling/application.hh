@@ -97,8 +97,12 @@ class RunEnv {
 private:
 	/// Parse and check correct type of dict[key] value
 	template <typename T>
-	T parse_dict_value(const pybind11::dict &dict, const std::string &key)
+	T parse_dict_value(const pybind11::dict &dict, const std::string &key, const T &default_value)
 	{
+	    if (!dict.contains(key)) {
+	        return default_value;
+	    }
+
 	    pybind11::handle value = dict[key.c_str()];
 
 	    if (!pybind11::isinstance<typename PythonType<T>::type>(value)) {
