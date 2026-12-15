@@ -95,6 +95,7 @@ void RunEnv::set_from_python(const py::dict &env_args) {
     signal_handler_off_ = this->parse_dict_value<bool>(env_args, "signal_handler_off", signal_handler_off_);
     use_profiler_= this->parse_dict_value<bool>(env_args, "use_profiler", use_profiler_);
     memory_monitoring_ = this->parse_dict_value<bool>(env_args, "memory_monitoring", memory_monitoring_);
+    program_arguments_desc_ = this->parse_dict_value<std::string>(env_args, "program_arguments_desc", program_arguments_desc_);
     profiler_path_ = this->parse_dict_value<std::string>(env_args, "profiler_path", profiler_path_);
     input_dir_ = this->parse_dict_value<std::string>(env_args, "input_dir", input_dir_);
     output_dir_ = this->parse_dict_value<std::string>(env_args, "output_dir", output_dir_);
