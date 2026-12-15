@@ -317,14 +317,11 @@ protected:
     /// Main Flow123d problem
     HC_ExplicitSequential *problem_;
 
-    /// filename of main input file
-    string main_input_filename_;
-
     //int passed_argc_;
     //char ** passed_argv_;
 
     /// If true, preserves output of balance in YAML format. Not used now.
-    bool yaml_balance_output_;
+    //bool yaml_balance_output_;
 
     /// root input record
     Input::Record root_record;

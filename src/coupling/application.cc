@@ -103,11 +103,10 @@ void RunEnv::set_from_python(const py::dict &env_args) {
 
 
 Application::Application()
-: problem_(nullptr),
-  main_input_filename_(""),
+: problem_(nullptr)
   //passed_argc_(0),
   //passed_argv_(0),
-  yaml_balance_output_(false)
+  //yaml_balance_output_(false)
 
 {
     // initialize python stuff if we have
@@ -332,14 +331,14 @@ void Application::display_version() {
 
 
 Input::Record Application::read_input() {
-   if (main_input_filename_ == "") {
+   if (run_environment_.input_filename_ == "") {
         cout << "Usage error: The main input file has to be specified through -s parameter.\n\n";
         cout << run_environment_.program_arguments_desc_ << "\n";
         exit( exit_failure );
     }
 
     // read main input file
-    FilePath fpath(main_input_filename_, FilePath::FileType::input_file);
+    FilePath fpath(run_environment_.input_filename_, FilePath::FileType::input_file);
 
     Input::ReaderToStorage json_reader(fpath, get_input_type() );
     root_record = json_reader.get_root_interface<Input::Record>();
@@ -524,7 +523,7 @@ void Application::init(int argc, char ** argv) {
 
     // assumes working directory "."
     try {
-        main_input_filename_ = FilePath::set_dirs_from_input(run_environment_.input_filename_, run_environment_.input_dir_, run_environment_.output_dir_ );
+        run_environment_.input_filename_ = FilePath::set_dirs_from_input(run_environment_.input_filename_, run_environment_.input_dir_, run_environment_.output_dir_ );
     } catch (FilePath::ExcMkdirFail &e) {
         run_environment_.use_profiler_ = false; // avoid profiler output
         throw e;
