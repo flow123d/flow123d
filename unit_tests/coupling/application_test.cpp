@@ -9,7 +9,7 @@
 
 class ApplicationBaseTest : public testing::Test, public Application {
 public:
-	ApplicationBaseTest() : testing::Test(), Application() {}
+	ApplicationBaseTest() : testing::Test(), Application( RunEnv() ) {}
 protected:
 	void run() {
 		ASSERT_PERMANENT(false).error("testing error...\n");
