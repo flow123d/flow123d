@@ -14,6 +14,7 @@ on:
         #- DF_profiler_memory_monitor
         #- SM_CI_GNU_Integration_tests
         - JS_constraints
+        - DF_fix_release_build
 
     # !! workflow_dispatch configuration must be in the default branch, i.e. 'master'
     # can also start manually on any branch
@@ -156,12 +157,12 @@ jobs:
           with:
             ssh-private-key: ${{ secrets.PUBLISH_PRIVATE_KEY }}      
             
-        - name: SCP upload to Share
-          run: |
-            release_tag="${{ steps.vars.outputs.reltag }}"
-            publish_dir="${{ steps.vars.outputs.pubdir }}"
-            config/build/ssh_upload.sh ${publish_dir} ci-packages/${release_tag} \
-            ${{ secrets.PUBLISH_USER }}@${{ secrets.PUBLISH_HOST }} 
+#        - name: SCP upload to Share
+#          run: |
+#            release_tag="${{ steps.vars.outputs.reltag }}"
+#            publish_dir="${{ steps.vars.outputs.pubdir }}"
+#            config/build/ssh_upload.sh ${publish_dir} ci-packages/${release_tag} \
+#            ${{ secrets.PUBLISH_USER }}@${{ secrets.PUBLISH_HOST }} 
             
     # Run unit tests with release build, similar to the debug build
     unit_tests:
