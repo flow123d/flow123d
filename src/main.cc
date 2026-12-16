@@ -68,7 +68,8 @@ void mpi_terminate() {
  * aborting all MPI processes.
  */
 void application_run(int argc, char **argv) {
-    Application app;
+    RunEnv run_env(argc, argv);
+    Application app(run_env);
     app.init(argc, argv);
     app.run();
 }
@@ -81,7 +82,7 @@ void application_run(int argc, char **argv) {
 int main(int argc, char **argv) {
     try {
     	application_run(argc, argv);
-    } catch (Application::ExcNoRunOption) {
+    } catch (RunEnv::ExcNoRunOption) {
         mpi_terminate();
         return Application::exit_success;
     } catch (std::exception & e) {

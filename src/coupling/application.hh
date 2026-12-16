@@ -113,11 +113,25 @@ private:
 	}
 
 public:
+    DECLARE_INPUT_EXCEPTION( ExcNoRunOption, << "No run option should be catched. Seeng this message is an error.\n" );
+
     /// Constructor
     RunEnv();
 
+    /// Constructor, initialize data
+    RunEnv(int argc, char ** argv);
+
     /// Set data from pybind11 dictionary
-    void set_from_python(const py::dict &env_args);
+    FLOW123D_EXPORT void set_from_python(const py::dict &env_args);
+
+    /**
+     * Displays program version and build info.
+     * Pass version information to Profiler.
+     *
+     * TODO: Split these two functionalities.
+     */
+    void display_version();
+
 
     /**
      * Log file name argument - passed to system_init; "" means default, "\n" means no logging
@@ -181,7 +195,6 @@ public:
             << "Wrong format of the version specification: "
             << EI_InputVersionStr::qval);
     DECLARE_INPUT_EXCEPTION( ExcUnknownProblem, << "Problem type not implemented.\n" );
-    DECLARE_INPUT_EXCEPTION( ExcNoRunOption, << "No run option should be catched. Seeng this message is an error.\n" );
 
     /// Return codes of application
 	static const int exit_success = 0;
@@ -202,7 +215,7 @@ public:
 	 *
 	 * Construction is done in init method. We need to call virtual methods during construction.
 	 */
-	Application();
+	Application(RunEnv run_env);
 
 
     /**
@@ -219,6 +232,7 @@ public:
      */
     FLOW123D_EXPORT Input::Record read_input(const py::dict &input);
 
+    /// Common part of C++ a nd Python module initialization
     void init(int argc, char ** argv);
 
     FLOW123D_EXPORT void init_python(const py::dict &env_args);
@@ -235,15 +249,6 @@ public:
 
 
 
-    /**
-     * Displays program version and build info.
-     * Pass version information to Profiler.
-     *
-     * TODO: Split these two functionalities.
-     */
-    void display_version();
-
-
     /// Destructor
     ~Application();
 
@@ -257,12 +262,12 @@ protected:
 
 
 
-    /**
-     * Parse command line parameters.
-     * @param[in] argc       command line argument count
-     * @param[in] argv       command line arguments
-     */
-     void parse_cmd_line(const int argc, char ** argv);
+//    /**
+//     * Parse command line parameters.
+//     * @param[in] argc       command line argument count
+//     * @param[in] argv       command line arguments
+//     */
+//     void parse_cmd_line(const int argc, char ** argv);
 
 protected:
 
@@ -300,9 +305,6 @@ protected:
 	 * Finalize PERMON. If finalization failed return nonzero value.
 	 */
 	int permon_finalize();
-
-    /// Common part of init() and init_python()
-    void init_common(int argc, char ** argv);
 
     /// Data given by parsing of command line arguments.
     RunEnv run_environment_;

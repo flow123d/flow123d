@@ -48,8 +48,28 @@
 #include "system/asserts.hh"                           // for ASSERT_PERMANENT, msg
 #include "system/logger.hh"                            // for Logger, operat...
 #include "system/system.hh"                            // for SystemInfo
+#include "rev_num.h"
 
 
+
+
+
+namespace it = Input::Type;
+
+/// named version of the program
+//#define _PROGRAM_VERSION_   "0.0.0"
+
+//#ifndef _PROGRAM_REVISION_
+//    #define _PROGRAM_REVISION_ "(unknown revision)"
+//#endif
+
+//#ifndef _PROGRAM_BRANCH_
+//    #define _PROGRAM_BRANCH_ "(unknown branch)"
+//#endif
+
+#ifndef FLOW123D_COMPILER_FLAGS_
+    #define FLOW123D_COMPILER_FLAGS_ "(unknown compiler flags)"
+#endif
 
 
 /// Function that catches all program signals.
@@ -77,6 +97,18 @@ void system_signal_handler(int signal) {
 }
 
 
+Input::Type::RevNumData get_rev_num_data() {
+	Input::Type::RevNumData rev_num_data;
+
+	rev_num_data.version = string(FLOW123D_VERSION_NAME_);
+	rev_num_data.revision = string(FLOW123D_GIT_REVISION_);
+	rev_num_data.branch = string(FLOW123D_GIT_BRANCH_);
+	rev_num_data.url = string(FLOW123D_GIT_URL_);
+
+	return rev_num_data;
+}
+
+
 RunEnv::RunEnv()
 : log_filename_(""),
   petsc_redirect_file_(""),
@@ -88,6 +120,171 @@ RunEnv::RunEnv()
   output_dir_("./result"),
   input_filename_("")
 {}
+
+RunEnv::RunEnv(int argc, char ** argv)
+: RunEnv() {
+    // parse our own command line arguments, leave others for PETSc
+	namespace po = boost::program_options;
+
+
+
+    // Declare the supported options.
+    po::options_description desc("Allowed options");
+    desc.add_options()
+        ("help", "produce help message")
+        ("solve,s", po::value< string >(), "Main input file to solve.")
+        ("input_dir,i", po::value< string >()->default_value("input"), "Directory for the $INPUT_DIR$ placeholder in the main input file.")
+        ("output_dir,o", po::value< string >()->default_value("output"), "Directory for all produced output files.")
+        ("log,l", po::value< string >()->default_value("flow123"), "Set base name for log files.")
+        ("version", "Display version and build information and exit.")
+        ("no_log", "Turn off logging.")
+        ("no_signal_handler", "Turn off signal handling. Useful for debugging with valgrind.")
+        ("no_profiler,no-profiler", "Turn off profiler output.")
+        ("profiler_path,profiler-path", po::value< string >(), "Path to the profiler file")
+        ("memory_monitoring,memory-monitoring", "Switch on memory monitoring.")
+        ("input_format", po::value< string >(), "Writes full structure of the main input file into given file.")
+		("petsc_redirect", po::value<string>(), "Redirect all PETSc stdout and stderr to given file.")
+		("yaml_balance", "Redirect balance output to YAML format too (simultaneously with the selected balance output format).");
+
+
+
+    // Can not use positional arguments together with PETSC options.
+    // Use our own solution trying to use the first unrecognized option as the main input file.
+
+    // parse the command line
+    po::variables_map vm;
+    auto parser = po::basic_command_line_parser<char>(argc, argv)
+            .options(desc)
+            .allow_unregistered();
+    po::parsed_options parsed = parser.run();
+    po::store(parsed, vm);
+    po::notify(vm);
+
+
+    // get unknown options
+    vector<string> to_pass_further = po::collect_unrecognized(parsed.options, po::include_positional);
+
+
+
+    /*
+    passed_argc_ = to_pass_further.size();
+    passed_argv_ = new char * [passed_argc_+1];
+
+    // first copy the program executable in argv[0]
+    int arg_i=0;
+    if (argc > 0) passed_argv_[arg_i++] = xstrcpy( argv[0] );
+
+    for(int i=0; i < passed_argc_; i++) {
+        passed_argv_[arg_i++] = xstrcpy( to_pass_further[i].c_str() );
+    }
+    passed_argc_ = arg_i;
+    */
+
+    // possibly turn off profilling
+    if (vm.count("no_profiler")) {
+        use_profiler_=false;
+    }
+
+    if (vm.count("profiler_path")) {
+        profiler_path_ = vm["profiler_path"].as<string>();
+    }
+
+    if (vm.count("memory_monitoring")) {
+        memory_monitoring_=true;
+    }
+
+    // if there is "help" option
+    if (vm.count("help")) {
+        display_version();
+        cout << endl;
+        cout << "Usage:" << endl;
+        cout << "   flow123d -s <main_input>.yaml <other options> <PETSC options>" << endl;
+        cout << "   flow123d <main_input>.yaml <other options> <PETSC options>" << endl;
+        cout << desc << "\n";
+        THROW(ExcNoRunOption());
+    }
+
+
+    if (vm.count("version")) {
+    	display_version();
+    	THROW(ExcNoRunOption());
+    }
+
+
+
+    // if there is "input_format" option
+    if (vm.count("input_format")) {
+        // write ist to json file
+        ofstream json_stream;
+        FilePath(vm["input_format"].as<string>(), FilePath::output_file).open_stream(json_stream);
+        // create the root Record
+        it::Record root_type = Application::get_input_type();
+        root_type.finish();
+        it::TypeBase::delete_unfinished_types();
+        json_stream << it::OutputJSONMachine( root_type, get_rev_num_data() );
+        json_stream.close();
+        THROW(ExcNoRunOption());
+    }
+
+
+    if (vm.count("petsc_redirect")) {
+        petsc_redirect_file_ = vm["petsc_redirect"].as<string>();
+    }
+
+    if (vm.count("no_signal_handler")) {
+        signal_handler_off_ = true;
+    }
+
+    // check for positional main input file
+    if (to_pass_further.size()) {
+        string file_candidate = to_pass_further[0];
+        if (file_candidate[0] != '-') {
+            // pop the first option
+            input_filename_ = file_candidate;
+            to_pass_further.erase(to_pass_further.begin());
+        }
+    }
+
+
+    if (vm.count("solve")) {
+        input_filename_ = vm["solve"].as<string>();
+    }
+
+
+    if (input_filename_ == "")
+        THROW(ExcMessage() << EI_Message("Main input file not specified (option -s)."));
+
+    // preserves output of balance in YAML format
+    if (vm.count("yaml_balance")) Balance::set_yaml_output();
+
+    if (vm.count("input_dir")) {
+        input_dir_ = vm["input_dir"].as<string>();
+    }
+    if (vm.count("output_dir")) {
+        output_dir_ = vm["output_dir"].as<string>();
+    }
+
+    if (vm.count("log")) {
+        log_filename_ = vm["log"].as<string>();
+    }
+
+    if (vm.count("no_log")) {
+        log_filename_="//";     // override; do not open log files
+    }
+
+
+    ostringstream tmp_stream(program_arguments_desc_);
+    tmp_stream << desc;
+    // TODO: catch specific exceptions and output usage messages
+
+    // assumes working directory "."
+    try {
+        input_filename_ = FilePath::set_dirs_from_input(input_filename_, input_dir_, output_dir_ );
+    } catch (FilePath::ExcMkdirFail &e) {
+        use_profiler_ = false; // avoid profiler output
+        throw e;
+    }
+}
 
 void RunEnv::set_from_python(const py::dict &env_args) {
     log_filename_ = this->parse_dict_value<std::string>(env_args, "log_filename", log_filename_);
@@ -103,8 +300,9 @@ void RunEnv::set_from_python(const py::dict &env_args) {
 }
 
 
-Application::Application()
-: problem_(nullptr)
+Application::Application(RunEnv run_env)
+: run_environment_(run_env),
+  problem_(nullptr)
   //passed_argc_(0),
   //passed_argv_(0),
   //yaml_balance_output_(false)
@@ -257,38 +455,6 @@ int Application::permon_finalize() {
 }
 
 
-#include "rev_num.h"
-
-/// named version of the program
-//#define _PROGRAM_VERSION_   "0.0.0"
-
-//#ifndef _PROGRAM_REVISION_
-//    #define _PROGRAM_REVISION_ "(unknown revision)"
-//#endif
-
-//#ifndef _PROGRAM_BRANCH_
-//    #define _PROGRAM_BRANCH_ "(unknown branch)"
-//#endif
-
-#ifndef FLOW123D_COMPILER_FLAGS_
-    #define FLOW123D_COMPILER_FLAGS_ "(unknown compiler flags)"
-#endif
-
-
-namespace it = Input::Type;
-
-Input::Type::RevNumData get_rev_num_data() {
-	Input::Type::RevNumData rev_num_data;
-
-	rev_num_data.version = string(FLOW123D_VERSION_NAME_);
-	rev_num_data.revision = string(FLOW123D_GIT_REVISION_);
-	rev_num_data.branch = string(FLOW123D_GIT_BRANCH_);
-	rev_num_data.url = string(FLOW123D_GIT_URL_);
-
-	return rev_num_data;
-}
-
-
 // this should be part of a system class containing all support information
 it::Record & Application::get_input_type() {
     static it::Record type = it::Record("Root", "Root record of JSON input for Flow123d.")
@@ -312,7 +478,7 @@ it::Record & Application::get_input_type() {
 
 
 
-void Application::display_version() {
+void RunEnv::display_version() {
     // Say Hello
     // make strings from macros in order to check type
 	Input::Type::RevNumData rev_num_data = get_rev_num_data();
@@ -357,181 +523,166 @@ Input::Record Application::read_input(const py::dict &input) {
 
 
 
-void Application::parse_cmd_line(const int argc, char ** argv) {
-	namespace po = boost::program_options;
-
-
-
-    // Declare the supported options.
-    po::options_description desc("Allowed options");
-    desc.add_options()
-        ("help", "produce help message")
-        ("solve,s", po::value< string >(), "Main input file to solve.")
-        ("input_dir,i", po::value< string >()->default_value("input"), "Directory for the $INPUT_DIR$ placeholder in the main input file.")
-        ("output_dir,o", po::value< string >()->default_value("output"), "Directory for all produced output files.")
-        ("log,l", po::value< string >()->default_value("flow123"), "Set base name for log files.")
-        ("version", "Display version and build information and exit.")
-        ("no_log", "Turn off logging.")
-        ("no_signal_handler", "Turn off signal handling. Useful for debugging with valgrind.")
-        ("no_profiler,no-profiler", "Turn off profiler output.")
-        ("profiler_path,profiler-path", po::value< string >(), "Path to the profiler file")
-        ("memory_monitoring,memory-monitoring", "Switch on memory monitoring.")
-        ("input_format", po::value< string >(), "Writes full structure of the main input file into given file.")
-		("petsc_redirect", po::value<string>(), "Redirect all PETSc stdout and stderr to given file.")
-		("yaml_balance", "Redirect balance output to YAML format too (simultaneously with the selected balance output format).");
-
-
-
-    // Can not use positional arguments together with PETSC options.
-    // Use our own solution trying to use the first unrecognized option as the main input file.
-
-    // parse the command line
-    po::variables_map vm;
-    auto parser = po::basic_command_line_parser<char>(argc, argv)
-            .options(desc)
-            .allow_unregistered();
-    po::parsed_options parsed = parser.run();
-    po::store(parsed, vm);
-    po::notify(vm);
-
-
-    // get unknown options
-    vector<string> to_pass_further = po::collect_unrecognized(parsed.options, po::include_positional);
-
-
-
-    /*
-    passed_argc_ = to_pass_further.size();
-    passed_argv_ = new char * [passed_argc_+1];
-
-    // first copy the program executable in argv[0]
-    int arg_i=0;
-    if (argc > 0) passed_argv_[arg_i++] = xstrcpy( argv[0] );
-
-    for(int i=0; i < passed_argc_; i++) {
-        passed_argv_[arg_i++] = xstrcpy( to_pass_further[i].c_str() );
-    }
-    passed_argc_ = arg_i;
-    */
-
-    // possibly turn off profilling
-    if (vm.count("no_profiler")) {
-        run_environment_.use_profiler_=false;
-    }
-
-    if (vm.count("profiler_path")) {
-        run_environment_.profiler_path_ = vm["profiler_path"].as<string>();
-    }
-
-    if (vm.count("memory_monitoring")) {
-        run_environment_.memory_monitoring_=true;
-    }
-
-    // if there is "help" option
-    if (vm.count("help")) {
-        display_version();
-        cout << endl;
-        cout << "Usage:" << endl;
-        cout << "   flow123d -s <main_input>.yaml <other options> <PETSC options>" << endl;
-        cout << "   flow123d <main_input>.yaml <other options> <PETSC options>" << endl;
-        cout << desc << "\n";
-        THROW(ExcNoRunOption());
-    }
-
-
-    if (vm.count("version")) {
-    	display_version();
-    	THROW(ExcNoRunOption());
-    }
-
-
-
-    // if there is "input_format" option
-    if (vm.count("input_format")) {
-        // write ist to json file
-        ofstream json_stream;
-        FilePath(vm["input_format"].as<string>(), FilePath::output_file).open_stream(json_stream);
-        // create the root Record
-        it::Record root_type = get_input_type();
-        root_type.finish();
-        Input::Type::TypeBase::delete_unfinished_types();
-        json_stream << Input::Type::OutputJSONMachine( root_type, get_rev_num_data() );
-        json_stream.close();
-        THROW(ExcNoRunOption());
-    }
-
-
-    if (vm.count("petsc_redirect")) {
-        run_environment_.petsc_redirect_file_ = vm["petsc_redirect"].as<string>();
-    }
-
-    if (vm.count("no_signal_handler")) {
-        run_environment_.signal_handler_off_ = true;
-    }
-
-    // check for positional main input file
-    if (to_pass_further.size()) {
-        string file_candidate = to_pass_further[0];
-        if (file_candidate[0] != '-') {
-            // pop the first option
-            run_environment_.input_filename_ = file_candidate;
-            to_pass_further.erase(to_pass_further.begin());
-        }
-    }
-
-
-    if (vm.count("solve")) {
-        run_environment_.input_filename_ = vm["solve"].as<string>();
-    }
-
-
-    if (run_environment_.input_filename_ == "")
-        THROW(ExcMessage() << EI_Message("Main input file not specified (option -s)."));
-
-    // preserves output of balance in YAML format
-    if (vm.count("yaml_balance")) Balance::set_yaml_output();
-
-    if (vm.count("input_dir")) {
-        run_environment_.input_dir_ = vm["input_dir"].as<string>();
-    }
-    if (vm.count("output_dir")) {
-        run_environment_.output_dir_ = vm["output_dir"].as<string>();
-    }
-
-    if (vm.count("log")) {
-        run_environment_.log_filename_ = vm["log"].as<string>();
-    }
-
-    if (vm.count("no_log")) {
-        run_environment_.log_filename_="//";     // override; do not open log files
-    }
-
-
-    ostringstream tmp_stream(run_environment_.program_arguments_desc_);
-    tmp_stream << desc;
-    // TODO: catch specific exceptions and output usage messages
-
-}
+//void Application::parse_cmd_line(const int argc, char ** argv) {
+//	namespace po = boost::program_options;
+//
+//
+//
+//    // Declare the supported options.
+//    po::options_description desc("Allowed options");
+//    desc.add_options()
+//        ("help", "produce help message")
+//        ("solve,s", po::value< string >(), "Main input file to solve.")
+//        ("input_dir,i", po::value< string >()->default_value("input"), "Directory for the $INPUT_DIR$ placeholder in the main input file.")
+//        ("output_dir,o", po::value< string >()->default_value("output"), "Directory for all produced output files.")
+//        ("log,l", po::value< string >()->default_value("flow123"), "Set base name for log files.")
+//        ("version", "Display version and build information and exit.")
+//        ("no_log", "Turn off logging.")
+//        ("no_signal_handler", "Turn off signal handling. Useful for debugging with valgrind.")
+//        ("no_profiler,no-profiler", "Turn off profiler output.")
+//        ("profiler_path,profiler-path", po::value< string >(), "Path to the profiler file")
+//        ("memory_monitoring,memory-monitoring", "Switch on memory monitoring.")
+//        ("input_format", po::value< string >(), "Writes full structure of the main input file into given file.")
+//		("petsc_redirect", po::value<string>(), "Redirect all PETSc stdout and stderr to given file.")
+//		("yaml_balance", "Redirect balance output to YAML format too (simultaneously with the selected balance output format).");
+//
+//
+//
+//    // Can not use positional arguments together with PETSC options.
+//    // Use our own solution trying to use the first unrecognized option as the main input file.
+//
+//    // parse the command line
+//    po::variables_map vm;
+//    auto parser = po::basic_command_line_parser<char>(argc, argv)
+//            .options(desc)
+//            .allow_unregistered();
+//    po::parsed_options parsed = parser.run();
+//    po::store(parsed, vm);
+//    po::notify(vm);
+//
+//
+//    // get unknown options
+//    vector<string> to_pass_further = po::collect_unrecognized(parsed.options, po::include_positional);
+//
+//
+//
+//    /*
+//    passed_argc_ = to_pass_further.size();
+//    passed_argv_ = new char * [passed_argc_+1];
+//
+//    // first copy the program executable in argv[0]
+//    int arg_i=0;
+//    if (argc > 0) passed_argv_[arg_i++] = xstrcpy( argv[0] );
+//
+//    for(int i=0; i < passed_argc_; i++) {
+//        passed_argv_[arg_i++] = xstrcpy( to_pass_further[i].c_str() );
+//    }
+//    passed_argc_ = arg_i;
+//    */
+//
+//    // possibly turn off profilling
+//    if (vm.count("no_profiler")) {
+//        run_environment_.use_profiler_=false;
+//    }
+//
+//    if (vm.count("profiler_path")) {
+//        run_environment_.profiler_path_ = vm["profiler_path"].as<string>();
+//    }
+//
+//    if (vm.count("memory_monitoring")) {
+//        run_environment_.memory_monitoring_=true;
+//    }
+//
+//    // if there is "help" option
+//    if (vm.count("help")) {
+//        display_version();
+//        cout << endl;
+//        cout << "Usage:" << endl;
+//        cout << "   flow123d -s <main_input>.yaml <other options> <PETSC options>" << endl;
+//        cout << "   flow123d <main_input>.yaml <other options> <PETSC options>" << endl;
+//        cout << desc << "\n";
+//        THROW(ExcNoRunOption());
+//    }
+//
+//
+//    if (vm.count("version")) {
+//    	display_version();
+//    	THROW(ExcNoRunOption());
+//    }
+//
+//
+//
+//    // if there is "input_format" option
+//    if (vm.count("input_format")) {
+//        // write ist to json file
+//        ofstream json_stream;
+//        FilePath(vm["input_format"].as<string>(), FilePath::output_file).open_stream(json_stream);
+//        // create the root Record
+//        it::Record root_type = get_input_type();
+//        root_type.finish();
+//        Input::Type::TypeBase::delete_unfinished_types();
+//        json_stream << Input::Type::OutputJSONMachine( root_type, get_rev_num_data() );
+//        json_stream.close();
+//        THROW(ExcNoRunOption());
+//    }
+//
+//
+//    if (vm.count("petsc_redirect")) {
+//        run_environment_.petsc_redirect_file_ = vm["petsc_redirect"].as<string>();
+//    }
+//
+//    if (vm.count("no_signal_handler")) {
+//        run_environment_.signal_handler_off_ = true;
+//    }
+//
+//    // check for positional main input file
+//    if (to_pass_further.size()) {
+//        string file_candidate = to_pass_further[0];
+//        if (file_candidate[0] != '-') {
+//            // pop the first option
+//            run_environment_.input_filename_ = file_candidate;
+//            to_pass_further.erase(to_pass_further.begin());
+//        }
+//    }
+//
+//
+//    if (vm.count("solve")) {
+//        run_environment_.input_filename_ = vm["solve"].as<string>();
+//    }
+//
+//
+//    if (run_environment_.input_filename_ == "")
+//        THROW(ExcMessage() << EI_Message("Main input file not specified (option -s)."));
+//
+//    // preserves output of balance in YAML format
+//    if (vm.count("yaml_balance")) Balance::set_yaml_output();
+//
+//    if (vm.count("input_dir")) {
+//        run_environment_.input_dir_ = vm["input_dir"].as<string>();
+//    }
+//    if (vm.count("output_dir")) {
+//        run_environment_.output_dir_ = vm["output_dir"].as<string>();
+//    }
+//
+//    if (vm.count("log")) {
+//        run_environment_.log_filename_ = vm["log"].as<string>();
+//    }
+//
+//    if (vm.count("no_log")) {
+//        run_environment_.log_filename_="//";     // override; do not open log files
+//    }
+//
+//
+//    ostringstream tmp_stream(run_environment_.program_arguments_desc_);
+//    tmp_stream << desc;
+//    // TODO: catch specific exceptions and output usage messages
+//
+//}
 
 /**
  * Contains basic structure of application (initialization, run and finalization).
  * Method is call after constructor and allows to call virtual methods.
  */
-
-void Application::init(int argc, char ** argv) {
-    // parse our own command line arguments, leave others for PETSc
-	this->parse_cmd_line(argc, argv);
-
-    // assumes working directory "."
-    try {
-        run_environment_.input_filename_ = FilePath::set_dirs_from_input(run_environment_.input_filename_, run_environment_.input_dir_, run_environment_.output_dir_ );
-    } catch (FilePath::ExcMkdirFail &e) {
-        run_environment_.use_profiler_ = false; // avoid profiler output
-        throw e;
-    }
-
-    this->init_common(argc, argv);
-}
 
 void Application::init_python(const py::dict &env_args) {
     char arg0[] = "flow123d";
@@ -541,10 +692,10 @@ void Application::init_python(const py::dict &env_args) {
 
     FilePath::set_dirs(".", run_environment_.input_dir_, run_environment_.output_dir_);
 
-    this->init_common(1, argv);
+    this->init(1, argv);
 }
 
-void Application::init_common(int argc, char ** argv) {
+void Application::init(int argc, char ** argv) {
 	string build = string(__DATE__) + ", " + string(__TIME__)
             + " flags: " + string(FLOW123D_COMPILER_FLAGS_);
 
@@ -569,7 +720,7 @@ void Application::init_common(int argc, char ** argv) {
 
 void Application::run() {
     START_TIMER("Application::run");
-	display_version();
+    run_environment_.display_version();
 
     START_TIMER("Read Input");
     // get main input record handle

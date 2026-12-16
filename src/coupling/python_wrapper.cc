@@ -7,14 +7,20 @@
 
 #include "coupling/application.hh"
 
+
+RunEnv create_run_env(const pybind11::dict &env_args)
+{
+    RunEnv env;
+    env.set_from_python(env_args);
+    return env;
+}
+
 PYBIND11_MODULE(flow123d_python_api, m) {
     m.doc() = "Python interface to Flow123d";
 
     pybind11::class_<RunEnv>(m, "RunEnv")
         .def(pybind11::init([](const pybind11::dict &env_args) {
-            RunEnv env;
-            env.set_from_python(env_args);
-            return env;
+            return create_run_env(env_args);
         }), pybind11::arg("env_args"))
         .def_readwrite("log_filename", &RunEnv::log_filename_)
         .def_readwrite("petsc_redirect_file", &RunEnv::petsc_redirect_file_)
@@ -30,7 +36,7 @@ PYBIND11_MODULE(flow123d_python_api, m) {
     m.def(
         "run",
         [](const pybind11::dict &input, const pybind11::dict &env_args) {
-            Application app;
+            Application app( create_run_env(env_args) );
             app.init_python(env_args);
 
             Input::Record record = app.read_input(input);
