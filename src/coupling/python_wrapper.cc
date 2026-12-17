@@ -4,6 +4,10 @@
  */
 
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+
+#include <string>
+#include <vector>
 
 #include "coupling/application.hh"
 
@@ -22,6 +26,19 @@ PYBIND11_MODULE(flow123d_python_api, m) {
         .def(pybind11::init([](const pybind11::dict &env_args) {
             return create_run_env(env_args);
         }), pybind11::arg("env_args"))
+        .def(pybind11::init([](const std::vector<std::string> &args) {
+            std::vector<std::vector<char>> storage;
+            storage.reserve(args.size());
+            for (const auto &arg : args) {
+                storage.emplace_back(arg.begin(), arg.end());
+                storage.back().push_back('\0');
+            }
+            std::vector<char *> argv;
+            argv.reserve(storage.size() + 1);
+            for (auto &arg : storage) argv.push_back(arg.data());
+            argv.push_back(nullptr);
+            return RunEnv(static_cast<int>(args.size()), argv.data());
+        }), pybind11::arg("argv"))
         .def_readwrite("log_filename", &RunEnv::log_filename_)
         .def_readwrite("petsc_redirect_file", &RunEnv::petsc_redirect_file_)
         .def_readwrite("signal_handler_off", &RunEnv::signal_handler_off_)

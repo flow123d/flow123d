@@ -119,7 +119,7 @@ public:
     RunEnv();
 
     /// Constructor, initialize data
-    RunEnv(int argc, char ** argv);
+    FLOW123D_EXPORT RunEnv(int argc, char ** argv);
 
     /// Set data from pybind11 dictionary
     FLOW123D_EXPORT void set_from_python(const py::dict &env_args);
