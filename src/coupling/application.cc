@@ -692,10 +692,10 @@ void Application::init_python(const py::dict &env_args) {
 
     FilePath::set_dirs(".", run_environment_.input_dir_, run_environment_.output_dir_);
 
-    this->init(1, argv);
+    this->init_modules(1, argv);
 }
 
-void Application::init(int argc, char ** argv) {
+void Application::init_modules(int argc, char ** argv) {
 	string build = string(__DATE__) + ", " + string(__TIME__)
             + " flags: " + string(FLOW123D_COMPILER_FLAGS_);
 
@@ -718,7 +718,9 @@ void Application::init(int argc, char ** argv) {
 
 
 
-void Application::run() {
+void Application::create_problem(int argc, char ** argv) {
+	this->init_modules(argc, argv);
+
     START_TIMER("Application::run");
     run_environment_.display_version();
 
@@ -727,10 +729,10 @@ void Application::run() {
     Input::Record i_rec = read_input();
     END_TIMER("Read Input");
 
-    run(i_rec);
+    create_problem(i_rec);
 }
 
-void Application::run(Input::Record i_rec) {
+void Application::create_problem(Input::Record i_rec) {
     {
         using namespace Input;
         // check input file version against the version of executable
@@ -767,25 +769,21 @@ void Application::run(Input::Record i_rec) {
         Input::AbstractRecord i_problem = i_rec.val<AbstractRecord>("problem");
 
         if (i_problem.type() == HC_ExplicitSequential::get_input_type() ) {
-
             problem_ = new HC_ExplicitSequential(i_problem);
-
-            // run simulation
-            problem_->run_simulation();
         } else {
             THROW( ExcUnknownProblem() );
         }
 
     }
-
-    this->after_run();
 }
 
 
 
 
-void Application::after_run() {
-	if (sys_info.pause_after_run) {
+void Application::run_problem() {
+    problem_->run_simulation();
+
+    if (sys_info.pause_after_run) {
         printf("\nPress <ENTER> for closing the window\n");
         getchar();
     }

@@ -232,9 +232,6 @@ public:
      */
     FLOW123D_EXPORT Input::Record read_input(const py::dict &input);
 
-    /// Common part of C++ a nd Python module initialization
-    void init(int argc, char ** argv);
-
     FLOW123D_EXPORT void init_python(const py::dict &env_args);
 
     /**
@@ -242,23 +239,16 @@ public:
      *
      * Read input and call overloaded run(Input::Record)
      */
-    void run();
+    void create_problem(int argc, char ** argv);
 
     /// Solve problem.
-    void run(Input::Record i_rec);
+    void create_problem(Input::Record i_rec);
 
-
-
-    /// Destructor
-    ~Application();
-
-
-protected:
 
     /**
      * Check pause_after_run flag defined in input file.
      */
-    void after_run();
+    void run_problem();
 
 
 
@@ -269,7 +259,15 @@ protected:
 //     */
 //     void parse_cmd_line(const int argc, char ** argv);
 
+
+
+    /// Destructor
+    ~Application();
+
 protected:
+    /// Common part of C++ a nd Python module initialization
+    void init_modules(int argc, char ** argv);
+
 
 
 

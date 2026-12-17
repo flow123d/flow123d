@@ -57,7 +57,8 @@ PYBIND11_MODULE(flow123d_python_api, m) {
             app.init_python(env_args);
 
             Input::Record record = app.read_input(input);
-            app.run(record);
+            app.create_problem(record);
+            app.run_problem();
         },
         pybind11::arg("input"),
 		pybind11::arg("env_args") = pybind11::dict()

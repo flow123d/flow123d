@@ -70,8 +70,8 @@ void mpi_terminate() {
 void application_run(int argc, char **argv) {
     RunEnv run_env(argc, argv);
     Application app(run_env);
-    app.init(argc, argv);
-    app.run();
+    app.create_problem(argc, argv);
+    app.run_problem();
 }
 
 //=============================================================================
