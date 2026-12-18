@@ -16,6 +16,7 @@
  * @author  Jan Stebel
  */
 
+#include <boost/lexical_cast.hpp>
 #include "system/sys_profiler.hh"
 #include "mechanics/elasticity.hh"
 #include "mechanics/assembly_elasticity.hh"
@@ -55,7 +56,7 @@ const Record & Elasticity::get_input_type() {
                     "Settings for computing balance.")
            .declare_key("output_stream", OutputTime::get_input_type(), Default::obligatory(),
                     "Parameters of output stream.")
-           .declare_key("solver", LinSys_PETSC::get_input_type(), Default::obligatory(),
+           .declare_key("solver", LinSys_PERMON::get_input_type(), Default::obligatory(),
 				"Linear solver for elasticity.")
 		   .declare_key("input_fields", Array(
 		        Elasticity::EqFields()
@@ -67,6 +68,10 @@ const Record & Elasticity::get_input_type() {
                 IT::Default("{ \"fields\": [ \"displacement\" ] }"),
                 "Setting of the field output.")
            .declare_key("contact", Bool(), IT::Default("false"), "Indicates the use of contact conditions on fractures.")
+           .declare_key("feti", Bool(), IT::Default("false"), "Use FETI domain decomposition.")
+           .declare_key("view_matrices", Bool(), IT::Default("false"), "Print system matrices and vectors.")
+           .declare_key("fix_nullspace", Bool(), IT::Default("false"), "Correct formulation to preserve rotational DOF in nullspace of stiffness matrix.")
+           .declare_key("dirichlet_by_eq", Bool(), IT::Default("false"), "Enforce Dirichlet b.c. by equality constraints instead of penalization.")
 		   .close();
 }
 
@@ -282,6 +287,15 @@ Elasticity::EqFields::EqFields()
 
 }
 
+Elasticity::EqData::~EqData()
+{
+    if (ls!=nullptr) delete ls;
+    if (constraint_matrix!=nullptr) MatDestroy(&constraint_matrix);
+    if (constraint_vec!=nullptr) VecDestroy(&constraint_vec);
+    if (dirichlet_matrix!=nullptr) MatDestroy(&dirichlet_matrix);
+    if (dirichlet_vec!=nullptr) VecDestroy(&dirichlet_vec);
+}
+
 void Elasticity::EqData::create_dh(Mesh * mesh)
 {
 	ASSERT_EQ(quad_order(), 1).error("Unsupported polynomial order for finite elements in Elasticity");
@@ -317,7 +331,8 @@ Elasticity::Elasticity(Mesh & init_mesh, const Input::Record in_rec, TimeGoverno
 		  stiffness_assembly_(nullptr),
 		  rhs_assembly_(nullptr),
           constraint_assembly_(nullptr),
-		  output_fields_assembly_(nullptr)
+		  output_fields_assembly_(nullptr),
+          dirichlet_assembly_(nullptr)
 {
 	// Can not use name() + "constructor" here, since START_TIMER only accepts const char *
 	// due to constexpr optimization.
@@ -415,18 +430,18 @@ void Elasticity::initialize()
 
     // equation default PETSc solver options
     std::string petsc_default_opts;
-    petsc_default_opts = "-ksp_type cg -pc_type hypre -pc_hypre_type boomeramg";
+    petsc_default_opts = "-permon_pc_type hypre";
     
     // allocate matrix and vector structures
-    LinSys *ls;
-    has_contact_ = input_rec.val<bool>("contact");
-    if (has_contact_) {
 #ifndef FLOW123D_HAVE_PERMON
-        ASSERT(false).error("Flow123d was not built with PERMON library, therefore contact conditions are unsupported.");
+    ASSERT(false).error("Flow123d was not built with PERMON library, therefore contact conditions are unsupported.");
 #endif //FLOW123D_HAVE_PERMON
-        ls = new LinSys_PERMON(eq_data_->dh_->distr().get(), petsc_default_opts);
-
+    LinSys_PERMON *ls = new LinSys_PERMON(*eq_data_->dh_, petsc_default_opts);
+    use_contacts_ = input_rec.val<bool>("contact");
+    if (use_contacts_) {
         // allocate constraint matrix and vector
+        eq_data_->constraint_idx.clear();
+        eq_data_->constraint_idx_local.clear();
         unsigned int n_own_constraints = 0; // count locally owned cells with neighbours
         for (auto cell : eq_data_->dh_->own_range())
             if (cell.elm()->n_neighs_vb() > 0)
@@ -435,25 +450,56 @@ void Elasticity::initialize()
         for (auto elm : mesh_->elements_range())
             if (elm->n_neighs_vb() > 0)
                 eq_data_->constraint_idx[elm.idx()] = n_constraints++;
+        std::vector<PetscInt> constraint_rows_l2g;
+        constraint_rows_l2g.reserve(n_own_constraints);
+        unsigned int local_constraint_idx = 0;
+        for (auto cell : eq_data_->dh_->own_range()) {
+            if (cell.elm()->n_neighs_vb() > 0) {
+                eq_data_->constraint_idx_local[cell.elm_idx()] = local_constraint_idx++;
+                constraint_rows_l2g.push_back(eq_data_->constraint_idx[cell.elm_idx()]);
+            }
+        }
         unsigned int nnz = eq_data_->dh_->ds()->fe()[1_d]->n_dofs()*mesh_->max_edge_sides(1) +
                         eq_data_->dh_->ds()->fe()[2_d]->n_dofs()*mesh_->max_edge_sides(2) +
                         eq_data_->dh_->ds()->fe()[3_d]->n_dofs()*mesh_->max_edge_sides(3);
-        MatCreateAIJ(PETSC_COMM_WORLD, n_own_constraints, eq_data_->dh_->lsize(), PETSC_DECIDE, PETSC_DECIDE, nnz, 0, nnz, 0, &eq_data_->constraint_matrix);
-        VecCreateMPI(PETSC_COMM_WORLD, n_own_constraints, PETSC_DECIDE, &eq_data_->constraint_vec);
-        ((LinSys_PERMON*)ls)->set_inequality(eq_data_->constraint_matrix,eq_data_->constraint_vec);
+        ISLocalToGlobalMapping row_l2g = NULL, col_l2g = NULL;
+        Mat constraint_matrix_local = NULL;
+        ISLocalToGlobalMappingCreate(PETSC_COMM_WORLD, 1, n_own_constraints, constraint_rows_l2g.data(), PETSC_COPY_VALUES, &row_l2g);
+        ISLocalToGlobalMappingCreate(PETSC_COMM_WORLD, 1, eq_data_->dh_->get_local_to_global_map().size(),
+                                     eq_data_->dh_->get_local_to_global_map().data(), PETSC_COPY_VALUES, &col_l2g);
+        MatCreateIS(PETSC_COMM_WORLD, 1, n_own_constraints, eq_data_->dh_->lsize(), PETSC_DECIDE, PETSC_DECIDE,
+                    row_l2g, col_l2g, &eq_data_->constraint_matrix);
+        MatISGetLocalMat(eq_data_->constraint_matrix, &constraint_matrix_local);
+        MatSeqAIJSetPreallocation(constraint_matrix_local, nnz, NULL);
+        MatISRestoreLocalMat(eq_data_->constraint_matrix, &constraint_matrix_local);
+        MatCreateVecs(eq_data_->constraint_matrix, NULL, &eq_data_->constraint_vec);
+        ISLocalToGlobalMappingDestroy(&row_l2g);
+        ISLocalToGlobalMappingDestroy(&col_l2g);
+        ls->set_inequality(eq_data_->constraint_matrix,eq_data_->constraint_vec);
 
         constraint_assembly_ = new GenericAssembly< ConstraintAssemblyDim >(eq_data_.get(), eq_data_->dh_.get());
-    } else {
-        ls = new LinSys_PETSC(eq_data_->dh_->distr().get(), petsc_default_opts);
-        ((LinSys_PETSC*)ls)->set_initial_guess_nonzero();
+//    } else {
+//        ls = new LinSys_PETSC(eq_data_->dh_->distr().get(), petsc_default_opts);
+//        ((LinSys_PETSC*)ls)->set_initial_guess_nonzero();
     }
     ls->set_from_input( input_rec.val<Input::Record>("solver") );
     ls->set_solution(eq_fields_->output_field_ptr->vec().petsc_vec());
+    bool use_feti = input_rec.val<bool>("feti");
+    ls->use_feti(use_feti);
     eq_data_->ls = ls;
 
     stiffness_assembly_ = new GenericAssembly< StiffnessAssemblyDim >(eq_data_.get(), eq_data_->dh_.get());
     rhs_assembly_ = new GenericAssembly< RhsAssemblyDim >(eq_data_.get(), eq_data_->dh_.get());
     output_fields_assembly_ = new GenericAssembly< OutpuFieldsAssemblyDim >(output_eq_data_.get(), eq_data_->dh_.get());
+
+    eq_data_->dirichlet_by_eq = input_rec.val<bool>("dirichlet_by_eq");
+    if (eq_data_->dirichlet_by_eq) {
+        // allocate matrix and vector for dirichlet constraints
+        dirichlet_assembly_ = new GenericAssembly<DirichletAssemblyDim>(eq_data_.get(), eq_data_->dh_.get());
+    }
+
+    eq_data_->fix_nullspace = input_rec.val<bool>("fix_nullspace");
+    view_matrices = input_rec.val<bool>("view_matrices");
 
     // initialization of balance object
 //     balance_->allocate(eq_data_->dh_->distr()->lsize(),
@@ -470,6 +516,7 @@ Elasticity::~Elasticity()
     if (rhs_assembly_!=nullptr) delete rhs_assembly_;
     if (constraint_assembly_ != nullptr) delete constraint_assembly_;
     if (output_fields_assembly_!=nullptr) delete output_fields_assembly_;
+    if (dirichlet_assembly_!=nullptr) delete dirichlet_assembly_;
 
     eq_data_.reset();
     eq_fields_.reset();
@@ -562,7 +609,56 @@ void Elasticity::preallocate()
     stiffness_assembly_->assemble(eq_data_->dh_);
     rhs_assembly_->assemble(eq_data_->dh_);
 
-    if (has_contact_)
+    if (eq_data_->dirichlet_by_eq) {
+        eq_data_->dirichlet_row_starts.clear();
+        eq_data_->dirichlet_row_starts.push_back(0);
+        dirichlet_assembly_->assemble(eq_data_->dh_);
+
+        // preallocate dirichlet constraint matrix and vector
+        unsigned int n_rows = eq_data_->dirichlet_values.size();
+        PetscErrorCode ierr;
+        ISLocalToGlobalMapping l2g_rows, l2g_cols;
+        Distribution dir_row_ds(n_rows, PETSC_COMM_WORLD);
+        vector<LongIdx> rows_l2g_indices;
+        for (unsigned int i=dir_row_ds.begin(); i<dir_row_ds.end(); i++)
+            rows_l2g_indices.push_back(i);
+        ierr = ISLocalToGlobalMappingCreate(PETSC_COMM_WORLD, 1, n_rows,
+            rows_l2g_indices.data(), PETSC_COPY_VALUES, &l2g_rows); CHKERRV(ierr);
+        ierr = ISLocalToGlobalMappingCreate(PETSC_COMM_WORLD, 1, eq_data_->dh_->get_local_to_global_map().size(),
+            eq_data_->dh_->get_local_to_global_map().data(), PETSC_COPY_VALUES, &l2g_cols); CHKERRV(ierr);
+        ierr = MatCreateIS(PETSC_COMM_WORLD, 1, n_rows, eq_data_->dh_->lsize(), PETSC_DETERMINE, PETSC_DETERMINE,
+                                  l2g_rows, l2g_cols, &eq_data_->dirichlet_matrix); CHKERRV( ierr );
+        ISLocalToGlobalMappingDestroy(&l2g_rows);
+        ISLocalToGlobalMappingDestroy(&l2g_cols);
+
+        PetscInt *on_nz, *off_nz;
+        on_nz  = new PetscInt[ n_rows ];
+        off_nz = new PetscInt[ n_rows ];
+        for (unsigned int i=0; i<n_rows; i++) {
+            on_nz[i] = eq_data_->dirichlet_row_starts[i+1] - eq_data_->dirichlet_row_starts[i];
+            off_nz[i] = 0;
+        }
+        ierr = MatISSetPreallocation(eq_data_->dirichlet_matrix, 0, on_nz, 0, off_nz);
+        delete[] on_nz;
+        delete[] off_nz;
+        VecCreateMPI(PETSC_COMM_WORLD, n_rows, PETSC_DECIDE, &eq_data_->dirichlet_vec);
+
+        // assemble dirichlet matrix and vector
+        MatZeroEntries(eq_data_->dirichlet_matrix);
+        VecZeroEntries(eq_data_->dirichlet_vec);
+        for (unsigned int i=0; i<n_rows; i++) {
+            for (unsigned int j=eq_data_->dirichlet_row_starts[i]; j<eq_data_->dirichlet_row_starts[i+1]; j++)
+                MatSetValueLocal(eq_data_->dirichlet_matrix, i, eq_data_->dirichlet_dofs[j], eq_data_->dirichlet_coefs[j], INSERT_VALUES);
+            VecSetValueLocal(eq_data_->dirichlet_vec, i, eq_data_->dirichlet_values[i], INSERT_VALUES);
+        }
+        MatAssemblyBegin(eq_data_->dirichlet_matrix, MAT_FINAL_ASSEMBLY);
+        MatAssemblyEnd(eq_data_->dirichlet_matrix, MAT_FINAL_ASSEMBLY);
+        VecAssemblyBegin(eq_data_->dirichlet_vec);
+        VecAssemblyEnd(eq_data_->dirichlet_vec);
+        eq_data_->ls->set_equality(eq_data_->dirichlet_matrix, eq_data_->dirichlet_vec);
+    }
+
+    if (use_contacts_)
         assemble_constraint_matrix();
 }
 
@@ -627,6 +723,11 @@ void Elasticity::output_data()
     update_output_fields();
     eq_fields_->output_fields.output(this->time().step());
 
+    if (view_matrices) {
+        eq_data_->dh_->view_dof_to_node_map("mechanics" + boost::lexical_cast<std::string>(this->time().step()));
+        eq_data_->ls->view("permon");
+    }
+
 //     START_TIMER("Mechanics-balance");
 //     balance_->calculate_instant(subst_idx, eq_data_->ls->get_solution());
 //     balance_->output();
@@ -658,4 +759,7 @@ void Elasticity::assemble_constraint_matrix()
     VecAssemblyEnd(eq_data_->constraint_vec);
 }
 
-
+const Vec &Elasticity::get_solution()
+{
+    return eq_data_->ls->get_solution();
+}
