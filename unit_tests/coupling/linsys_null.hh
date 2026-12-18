@@ -70,6 +70,12 @@ public:
     void rhs_set_values( FMT_UNUSED int nrow, FMT_UNUSED int *rows, FMT_UNUSED double *vals ) override
     {}
 
+    void mat_set_values_local( FMT_UNUSED int nrow, FMT_UNUSED int *rows, FMT_UNUSED int ncol, FMT_UNUSED int *cols, FMT_UNUSED double *vals ) override 
+    {}
+
+    void rhs_set_values_local( FMT_UNUSED int nrow, FMT_UNUSED int *rows, FMT_UNUSED double *vals ) override 
+    {}
+
     void finish_assembly() override
     {}
 
